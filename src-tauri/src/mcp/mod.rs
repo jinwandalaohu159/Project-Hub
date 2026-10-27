@@ -35,6 +35,8 @@ pub trait McpHost: Send + Sync {
     fn settings(&self) -> AppSettings;
     /// Adds the folder at `path` (already version-managed) to the project list.
     fn add_project(&self, path: &str) -> Result<Project, String>;
+    /// Renames the project's folder (ProjectService::rename_project).
+    fn rename_project(&self, id: &str, name: &str) -> Result<Project, String>;
     /// A tool changed `project`: its records (`save.*`), versions (`version.*`), hidden files
     /// (`ignore.update`), cloud copy (`cloud.*`) or releases (`release.*`). `summary` says what,
     /// for the project's log.
@@ -61,6 +63,11 @@ impl McpHost for FileHost {
     fn add_project(&self, path: &str) -> Result<Project, String> {
         let storage = crate::settings::projects_storage_path();
         project_service::ProjectService::new(&storage.to_string_lossy()).add_project(path)
+    }
+
+    fn rename_project(&self, id: &str, name: &str) -> Result<Project, String> {
+        let storage = crate::settings::projects_storage_path();
+        project_service::ProjectService::new(&storage.to_string_lossy()).rename_project(id, name)
     }
 
     fn on_changed(&self, project: &Project, action: &str, summary: &str) {

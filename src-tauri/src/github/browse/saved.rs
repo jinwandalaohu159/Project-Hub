@@ -31,6 +31,16 @@ pub fn save(login: &str, repos: &[CloudRepo]) {
     }
 }
 
+/// Puts the renamed repository in place of `old_full_name`, so the list opens with the new name.
+pub fn renamed(login: &str, old_full_name: &str, repo: &CloudRepo) {
+    if let Some(mut repos) = load(login) {
+        for saved in repos.iter_mut().filter(|saved| saved.full_name.eq_ignore_ascii_case(old_full_name)) {
+            *saved = repo.clone();
+        }
+        save(login, &repos);
+    }
+}
+
 /// Forgets the saved list, e.g. when signing out.
 pub fn forget() {
     let _ = fs::remove_file(path());

@@ -26,15 +26,7 @@ pub fn import_dir(settings: &AppSettings) -> ImportDirView {
 
 /// The folder `folder` inside `parent` a repository goes into; `folder` must be one plain name.
 pub fn target_folder(parent: &str, folder: &str) -> Result<PathBuf, String> {
-    let folder = folder.trim();
-    if folder.is_empty() {
-        return Err("NAME_EMPTY".to_string());
-    }
-    // Characters no system accepts in a folder name (Windows is the strictest).
-    if folder == "." || folder == ".." || folder.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) {
-        return Err("NAME_INVALID_CHARS".to_string());
-    }
-    Ok(PathBuf::from(parent.trim()).join(folder))
+    Ok(PathBuf::from(parent.trim()).join(project_service::check_folder_name(folder)?))
 }
 
 fn default_dir() -> PathBuf {

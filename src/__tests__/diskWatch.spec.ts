@@ -13,8 +13,13 @@ vi.mock("@tauri-apps/api/event", () => ({
   },
 }));
 
+let folderExists = true;
+vi.mock("@tauri-apps/plugin-fs", () => ({ exists: async () => folderExists }));
+
 const selectedProject = ref<{ path: string; missing: boolean } | null>(null);
+const followMovedFolder = vi.fn(async () => undefined);
 vi.mock("../composables/useProjectStore", () => ({ useProjectStore: () => ({ selectedProject }) }));
+vi.mock("../composables/useProjectFolders", () => ({ useProjectFolders: () => ({ followMovedFolder }) }));
 
 import { useDiskWatch } from "../composables/useDiskWatch";
 import { useProjectEvents } from "../composables/useProjectEvents";
@@ -28,6 +33,8 @@ describe("following the open project on disk", () => {
 
   beforeEach(async () => {
     invoke.mockClear();
+    followMovedFolder.mockClear();
+    folderExists = true;
     selectedProject.value = project("/work/a");
     await diskWatch.start();
     await flushPromises();
@@ -45,8 +52,10 @@ describe("following the open project on disk", () => {
     const before = diskChangeToken.value;
     const workingTreeBefore = workingTreeRefreshToken.value;
     emit?.("/work/other");
+    await flushPromises();
     expect(diskChangeToken.value).toBe(before);
     emit?.("/work/a");
+    await flushPromises();
     expect(diskChangeToken.value).toBe(before + 1);
     expect(workingTreeRefreshToken.value).toBe(workingTreeBefore + 1);
   });
@@ -66,8 +75,10 @@ describe("following the open project on disk", () => {
 
     const before = diskChangeToken.value;
     emit?.("/work/b");
+    await flushPromises();
     expect(diskChangeToken.value).toBe(before);
     emit?.("/work/c");
+    await flushPromises();
     expect(diskChangeToken.value).toBe(before + 1);
 
     diskWatch.stop();
@@ -76,10 +87,20 @@ describe("following the open project on disk", () => {
     expect(diskWatch.watching.value).toBe(false);
   });
 
-  it("looks again when the window comes back", () => {
+  it("looks again when the window comes back", async () => {
     const before = diskChangeToken.value;
     window.dispatchEvent(new Event("focus"));
+    await flushPromises();
     expect(diskChangeToken.value).toBe(before + 1);
+  });
+
+  it("finds the project again when its folder was renamed, instead of telling the views", async () => {
+    folderExists = false;
+    const before = diskChangeToken.value;
+    window.dispatchEvent(new Event("focus"));
+    await flushPromises();
+    expect(followMovedFolder).toHaveBeenCalledTimes(1);
+    expect(diskChangeToken.value).toBe(before);
   });
 
   it("reports not watching where the app cannot watch", async () => {

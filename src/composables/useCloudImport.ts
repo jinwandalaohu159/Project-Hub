@@ -2,10 +2,17 @@ import { ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { useCloudMode } from "./useCloudMode";
 import { useProjectStore } from "./useProjectStore";
+import { onRepoRenamed } from "../utils/cloudRenames";
 import type { CloudRepo, Project, VersioningOutcome } from "../types";
 
 /** The local project of each cloud repository that has one, by lower-case `owner/name`. */
 const localLinks = ref<Record<string, string>>({});
+
+// Renaming a repository points its local project at the new address (see cloud_import::rename_repo).
+onRepoRenamed((from, to) => {
+  const { [from.toLowerCase()]: project, ...others } = localLinks.value;
+  if (project) localLinks.value = { ...others, [to.toLowerCase()]: project };
+});
 
 /** Bringing cloud repositories to this computer as local projects, and going to the ones that are. */
 export function useCloudImport() {

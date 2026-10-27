@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useFileStore } from "../composables/useFileStore";
 import type { FileNode } from "../composables/useFileStore";
+import type { Project } from "../types";
 import { useProjectStore } from "../composables/useProjectStore";
 import { useI18n } from "../composables/useI18n";
 import { useProjectEvents } from "../composables/useProjectEvents";
@@ -31,6 +32,7 @@ const {
   fileTreeStale,
   fileTreeAwaiting,
   loadFileTree,
+  followProjectFolder,
   loadDirectory,
   refreshFileTree,
   selectFile,
@@ -132,7 +134,23 @@ async function requestName(title: string, defaultValue: string, actionLabel: str
   return (await namePrompt.value?.request(title, defaultValue, actionLabel)) ?? null;
 }
 
-watch(selectedProject, (project) => {
+/** The same project, its folder renamed or moved: everything open stays open, at its new path. */
+function followMovedFolder(project: Project, oldRoot: string) {
+  followProjectFolder(project, oldRoot);
+  const follow = (path: string) => replacePathPrefix(path, oldRoot, project.path);
+  expandedDirs.value = new Set([...expandedDirs.value].map(follow));
+  if (activeNodePath.value) activeNodePath.value = follow(activeNodePath.value);
+  void refreshFileTree(expandedDirs.value);
+}
+
+const folderMoved = (project: Project | null, previous: Project | null | undefined): previous is Project =>
+  !!project && !!previous && project.id === previous.id && !project.missing && !previous.missing && project.path !== previous.path;
+
+watch(selectedProject, (project, previous) => {
+  if (folderMoved(project, previous)) {
+    followMovedFolder(project!, previous.path);
+    return;
+  }
   loadFileTree(project);
   expandedDirs.value.clear();
   activeNodePath.value = null;

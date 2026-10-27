@@ -103,6 +103,31 @@ pub(crate) async fn auto_relocate_projects(
     Ok(relocated)
 }
 
+/// Renames the project's folder (see ProjectService::rename_project). The window then watches the
+/// folder under its new name.
+pub(crate) fn rename_project_folder(app: &tauri::AppHandle, id: &str, name: &str) -> Result<Project, String> {
+    let state = app.state::<AppState>();
+    let mut service = state.project_service.lock().map_err(|e| e.to_string())?;
+    let old_path = service.get_project(id).map(|project| project.path).unwrap_or_default();
+    let watched = super::watch::pause_watch(&state, &old_path);
+    let renamed = service.rename_project(id, name);
+    if renamed.is_err() && watched {
+        super::watch::resume_watch(app, &state, &old_path);
+    }
+    renamed
+}
+
+#[tauri::command]
+pub(crate) async fn rename_project(app: tauri::AppHandle, id: String, name: String) -> Result<Project, String> {
+    let detail = name.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || rename_project_folder(&app, &id, &name))
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|result| result);
+    let detail = result.as_ref().map_or(detail, |project| format!("{} ({})", project.name, project.path));
+    log_outcome("project.rename", &detail, result)
+}
+
 #[tauri::command]
 pub(crate) async fn relocate_project(
     app: tauri::AppHandle,

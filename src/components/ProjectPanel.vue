@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useProjectStore } from "../composables/useProjectStore";
+import { useProjectFolders } from "../composables/useProjectFolders";
 import { useI18n } from "../composables/useI18n";
 import { useConfirm } from "../composables/useConfirm";
 import { useToast } from "../composables/useToast";
@@ -18,7 +19,9 @@ import PanelResizer from "./PanelResizer.vue";
 import ProjectModeSwitch from "./cloud/ProjectModeSwitch.vue";
 import CloudRepoList from "./cloud/CloudRepoList.vue";
 import CloudRepoView from "./cloud/CloudRepoView.vue";
-import { BookOpen, FolderSearch, Search, TriangleAlert, X } from "lucide-vue-next";
+import ContextMenu from "./ContextMenu.vue";
+import InlineNameInput from "./InlineNameInput.vue";
+import { BookOpen, FolderSearch, Pencil, Search, Trash2, TriangleAlert, X } from "lucide-vue-next";
 import Tooltip from "./Tooltip.vue";
 import type { Project } from "../types";
 
@@ -31,11 +34,10 @@ const {
   branches,
   loading,
   loadProjects,
-  autoRelocate,
-  relocateProject,
   removeProject,
   selectProject,
 } = useProjectStore();
+const { autoRelocate, relocateProject, renameProject, shownName } = useProjectFolders();
 
 const { t } = useI18n();
 const { confirm } = useConfirm();
@@ -113,6 +115,24 @@ async function confirmRemove(project: Project) {
   }
 }
 
+// Renaming: double-click the name, or "Rename" in the right-click menu.
+const renamingId = ref<string | null>(null);
+const menu = ref<{ x: number; y: number; project: Project } | null>(null);
+
+function startRename(project: Project) {
+  menu.value = null;
+  if (!project.missing) renamingId.value = project.id;
+}
+
+function commitRename(project: Project, name: string) {
+  renamingId.value = null;
+  void renameProject(project.id, name);
+}
+
+function openMenu(event: MouseEvent, project: Project) {
+  menu.value = { x: event.clientX, y: event.clientY, project };
+}
+
 function onProjectListResize(dy: number) {
   projectListHeight.value = clamp(projectListHeight.value + dy, 52, 480);
 }
@@ -179,15 +199,24 @@ function onProjectListResize(dy: number) {
                   : 'hover:bg-surface-raised'
               "
               @click="selectProject(project.id)"
+              @contextmenu.prevent="openMenu($event, project)"
             >
               <div class="flex items-center justify-between gap-2">
+                <InlineNameInput
+                  v-if="renamingId === project.id"
+                  :value="project.name"
+                  @submit="commitRename(project, $event)"
+                  @cancel="renamingId = null"
+                />
                 <span
+                  v-else
                   class="text-sm truncate"
                   :class="[
                     selectedProjectId === project.id ? 'text-ink font-medium' : 'text-muted',
                     project.missing ? 'line-through decoration-warning/60' : '',
                   ]"
-                >{{ project.name }}</span>
+                  @dblclick.stop="startRename(project)"
+                >{{ shownName(project) }}</span>
                 <div class="flex items-center gap-0.5 shrink-0">
                   <Tooltip v-if="project.missing" :text="t('relocateProject')">
                     <button
@@ -216,6 +245,20 @@ function onProjectListResize(dy: number) {
           </TransitionGroup>
         </div>
         <PanelResizer direction="vertical" @resize="onProjectListResize" @reset="projectListHeight = DEFAULT_PROJECT_LIST_HEIGHT" />
+        <ContextMenu :at="menu" @close="menu = null">
+          <template v-if="menu">
+            <button class="menu-item" :disabled="menu.project.missing" @click="startRename(menu.project)">
+              <Pencil :size="14" class="text-muted" />{{ t('rename') }}
+            </button>
+            <button v-if="menu.project.missing" class="menu-item" @click="relocateProject(menu.project.id); menu = null">
+              <FolderSearch :size="14" class="text-muted" />{{ t('relocateProject') }}
+            </button>
+            <div class="menu-separator" />
+            <button class="menu-item menu-item-danger" @click="confirmRemove(menu.project); menu = null">
+              <Trash2 :size="14" />{{ t('removeProject') }}
+            </button>
+          </template>
+        </ContextMenu>
       </template>
     </div>
 

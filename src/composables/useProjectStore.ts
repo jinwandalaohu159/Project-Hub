@@ -1,7 +1,7 @@
 import { ref, computed } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import type { Project, Branch, FileDiff, StatusSummary, RelocatedProject, VersioningOutcome } from "../types";
+import type { Project, Branch, FileDiff, StatusSummary, VersioningOutcome } from "../types";
 import { useFileStore } from "./useFileStore";
 import { useI18n } from "./useI18n";
 import { useProjectEvents } from "./useProjectEvents";
@@ -41,32 +41,6 @@ export function useProjectStore() {
     }
   }
 
-  /** Re-finds projects whose folder was renamed or moved next to its old place. */
-  async function autoRelocate() {
-    try {
-      const relocated = await invoke<RelocatedProject[]>("auto_relocate_projects");
-      if (relocated.length === 0) return;
-      await loadProjects();
-      for (const item of relocated) {
-        toast.info(t("projectAutoRelocated", { name: item.name }), { detail: item.new_path });
-      }
-      if (relocated.some((item) => item.id === selectedProjectId.value)) {
-        await reloadSelected();
-      }
-    } catch {
-      // A failed scan just leaves projects marked as missing.
-    }
-  }
-
-  async function reloadSelected() {
-    const project = selectedProject.value;
-    const { loadFileTree, clearSelection } = useFileStore();
-    clearSelection();
-    await loadBranches();
-    await loadFileTree(project && !project.missing ? project : null);
-    notifyVersionContextChanged();
-  }
-
   async function addProject() {
     if (loading.value) return;
 
@@ -85,22 +59,6 @@ export function useProjectStore() {
       toast.error(errorText(error, t));
     } finally {
       loading.value = false;
-    }
-  }
-
-  async function relocateProject(id: string) {
-    const project = projects.value.find((p) => p.id === id);
-    const selected = await open({ directory: true, multiple: false, title: t("relocateProjectTitle", { name: project?.name ?? "" }) });
-    if (!selected) return false;
-    try {
-      const updated = await invoke<Project>("relocate_project", { id, path: selected });
-      await loadProjects();
-      toast.success(t("projectRelocated", { name: updated.name }));
-      if (id === selectedProjectId.value) await reloadSelected();
-      return true;
-    } catch (error) {
-      toast.error(errorText(error, t));
-      return false;
     }
   }
 
@@ -225,9 +183,7 @@ export function useProjectStore() {
     loading,
     switching,
     loadProjects,
-    autoRelocate,
     addProject,
-    relocateProject,
     removeProject,
     selectProject,
     loadBranches,

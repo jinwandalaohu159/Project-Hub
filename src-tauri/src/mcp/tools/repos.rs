@@ -1,6 +1,6 @@
 //! The signed-in GitHub account's repositories, as the app's cloud view shows them: listing them,
-//! reading a version's records and files without downloading anything, and importing one to this
-//! computer as a local project.
+//! reading a version's records and files without downloading anything, importing one to this
+//! computer as a local project, and renaming one.
 
 use super::{bool_arg, count_arg, pretty, read_only_online, short_id, str_arg, writes};
 use crate::cloud_import;
@@ -90,6 +90,19 @@ pub(super) fn definitions(_project: &Value) -> Vec<Value> {
             // Creates a folder and a project; never writes into an existing folder.
             "annotations": writes("Import repository", false, true, true)
         }),
+        json!({
+            "name": "rename_repo",
+            "description": "Rename a GitHub repository. Its records, versions, files and settings stay, GitHub forwards the old address, and its local projects are pointed at the new one. Ask the user first.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "repo": repo,
+                    "name": { "type": "string", "description": "New name: letters, digits, '.', '-' and '_'." }
+                },
+                "required": ["repo", "name"]
+            },
+            "annotations": writes("Rename repository", false, true, true)
+        }),
     ]
 }
 
@@ -100,6 +113,7 @@ pub(super) fn call(host: &dyn McpHost, name: &str, args: &Value) -> Option<Resul
         "list_repo_files" => list_repo_files(host, args),
         "read_repo_file" => read_repo_file(host, args),
         "import_repo" => import_repo(host, args),
+        "rename_repo" => rename_repo(host, args),
         _ => return None,
     })
 }
@@ -298,6 +312,23 @@ fn import_repo(host: &dyn McpHost, args: &Value) -> Result<String, String> {
         "project": project.name,
         "path": project.path,
         "next": "Use the other tools with this path as project.",
+    }))
+}
+
+fn rename_repo(host: &dyn McpHost, args: &Value) -> Result<String, String> {
+    let repo = repo_arg(host, args)?;
+    let login = host.settings().github.map(|account| account.login);
+    let projects = host.projects();
+    let (renamed, relinked) = cloud_import::rename_repo(&token()?, login.as_deref(), &projects, &repo, str_arg(args, "name"))?;
+    let relinked: Vec<&str> = projects
+        .iter()
+        .filter(|project| relinked.contains(&project.id))
+        .map(|project| project.path.as_str())
+        .collect();
+    pretty(json!({
+        "repo": renamed.full_name,
+        "address": renamed.html_url,
+        "local_projects_relinked": relinked,
     }))
 }
 

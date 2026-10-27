@@ -3,6 +3,7 @@ import type { Project } from "../types";
 import { basename, dirname, isChildPath, joinPath, pathDepth, replacePathPrefix, samePath } from "../utils/path";
 import { findNode } from "../utils/fileTree";
 import { useProjectData } from "./useProjectData";
+import { useProjectFolders } from "./useProjectFolders";
 
 export interface FileNode {
   name: string;
@@ -59,6 +60,12 @@ export function useFileStore() {
     }
     currentProject.value = project;
     fileTreeError.value = null;
+    if (project.missing) {
+      // The project panel says the folder is gone and offers to find it.
+      fileTrees.show(project.id, []);
+      loadingFileTree.value = false;
+      return;
+    }
 
     // A project seen before shows its last tree at once; otherwise the previous project's tree
     // stays, dimmed, until this one is read.
@@ -72,12 +79,40 @@ export function useFileStore() {
       fileTrees.update(project.id, entries);
     } catch (error) {
       if (currentProject.value?.id !== project.id) return;
+      if (await folderGone(project)) return;
       fileTrees.show(project.id, []);
       fileTreeError.value = error instanceof Error ? error.message : String(error);
     } finally {
       if (loadingHint) clearTimeout(loadingHint);
       if (currentProject.value?.id === project.id) loadingFileTree.value = false;
     }
+  }
+
+  /**
+   * The project's folder is no longer where it was (renamed or moved outside the app): the project
+   * store looks for it by the marker inside it, so this is no error to show.
+   */
+  async function folderGone(project: Project): Promise<boolean> {
+    const { exists } = await import("@tauri-apps/plugin-fs");
+    if (await exists(project.path).catch(() => true)) return false;
+    void useProjectFolders().followMovedFolder();
+    return true;
+  }
+
+  /** The project's folder now is `project.path` (it was `oldRoot`): the tree and open file follow. */
+  function followProjectFolder(project: Project, oldRoot: string) {
+    const rebase = (nodes: FileNode[]) => {
+      for (const node of nodes) {
+        node.path = replacePathPrefix(node.path, oldRoot, project.path);
+        rebase(node.children);
+      }
+    };
+    if (fileTreeProjectId.value === project.id) {
+      rebase(fileTree.value);
+      fileTrees.update(project.id, [...fileTree.value]);
+    }
+    if (currentProject.value?.id === project.id) currentProject.value = project;
+    if (selectedFilePath.value) selectedFilePath.value = replacePathPrefix(selectedFilePath.value, oldRoot, project.path);
   }
 
   async function readDirEntries(dirPath: string): Promise<FileNode[]> {
@@ -133,6 +168,7 @@ export function useFileStore() {
       await mergeDirectoryEntries(project.path, fileTree.value);
       fileTree.value = [...fileTree.value];
     } catch (error) {
+      if (await folderGone(project)) return;
       fileTreeError.value = error instanceof Error ? error.message : String(error);
       return;
     }
@@ -292,6 +328,7 @@ export function useFileStore() {
     fileTreeStale,
     fileTreeAwaiting,
     loadFileTree,
+    followProjectFolder,
     loadDirectory,
     refreshFileTree,
     selectFile,

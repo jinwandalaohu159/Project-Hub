@@ -329,8 +329,13 @@ const guide: Guide = {
       blocks: [
         {
           type: "qa",
+          question: "How do I rename a project or repository?",
+          answer: "In the project list, **double-click the name** or **right-click → Rename**, type the new name and press Enter. A local project's folder is renamed on disk; its snapshots, versions and cloud link stay. A cloud repository is renamed on GitHub after you confirm, and imported local projects switch to its new address. Renaming the folder in Explorer or Finder works too: Project Hub finds it again when you come back.",
+        },
+        {
+          type: "qa",
           question: "A project says \"Folder not found\". What now?",
-          answer: "The folder was most likely renamed or moved. Click **Locate folder** and pick its new place; every snapshot comes back.",
+          answer: "Project Hub finds projects that were renamed or moved into a folder nearby on its own. If it went further, click **Locate folder** and pick its new place; every snapshot comes back.",
         },
         {
           type: "qa",

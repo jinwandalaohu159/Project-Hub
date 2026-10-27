@@ -1,8 +1,12 @@
 //! The cloud view: the signed-in account's repositories, their versions, records and files.
 
 use super::account::require_token;
+use super::projects::with_projects;
 use crate::github::browse::{self, CloudFile, CloudRepo, CloudTree, CommitPage, RepoOverview};
+use crate::github::RepoRef;
+use crate::logs::log_outcome;
 use crate::AppState;
+use serde::Serialize;
 
 fn signed_in_login(state: &AppState) -> Option<String> {
     state.settings.lock().ok()?.github.as_ref().map(|account| account.login.clone())
@@ -49,4 +53,32 @@ pub(crate) async fn cloud_tree(owner: String, name: String, commit: String) -> R
 #[tauri::command]
 pub(crate) async fn cloud_file(owner: String, name: String, sha: String) -> Result<CloudFile, String> {
     blocking(move || browse::file(&require_token()?, &owner, &name, &sha)).await
+}
+
+#[derive(Serialize)]
+pub(crate) struct RenamedRepo {
+    repo: CloudRepo,
+    /// Local projects now pointed at the new address.
+    relinked: Vec<String>,
+}
+
+/// Renames `owner/name` on GitHub; its local projects follow (see cloud_import::rename_repo).
+#[tauri::command]
+pub(crate) async fn cloud_rename_repo(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    owner: String,
+    name: String,
+    new_name: String,
+) -> Result<RenamedRepo, String> {
+    let login = signed_in_login(&state);
+    let old = RepoRef { owner, name };
+    let detail = format!("{} -> {new_name}", old.full_name());
+    let projects = with_projects(app, |service| Ok(service.list_projects())).await?;
+    let result = blocking(move || {
+        let (repo, relinked) = crate::cloud_import::rename_repo(&require_token()?, login.as_deref(), &projects, &old, &new_name)?;
+        Ok(RenamedRepo { repo, relinked })
+    })
+    .await;
+    log_outcome("cloud.rename", &detail, result)
 }

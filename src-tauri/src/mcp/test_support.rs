@@ -33,6 +33,14 @@ impl McpHost for TestHost {
         self.projects.lock().unwrap().push(project.clone());
         Ok(project)
     }
+    fn rename_project(&self, id: &str, name: &str) -> Result<Project, String> {
+        let mut projects = self.projects.lock().unwrap();
+        let project = projects.iter_mut().find(|p| p.id == id).ok_or("PROJECT_NOT_FOUND")?;
+        let renamed = project_service::rename_folder(std::path::Path::new(&project.path), name)?;
+        project.path = renamed.to_string_lossy().into_owned();
+        project.name = name.to_string();
+        Ok(project.clone())
+    }
     fn on_changed(&self, _project: &Project, action: &str, summary: &str) {
         if action == "save.create" {
             self.saved.lock().unwrap().push(summary.to_string());

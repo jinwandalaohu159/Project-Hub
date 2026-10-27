@@ -4,6 +4,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
+mod rename;
+
+pub use rename::{check_folder_name, rename_folder};
+
 /// Written inside `.git` so a project can be recognised after its folder is renamed or moved.
 const PROJECT_MARKER_FILE: &str = "project-hub-id";
 
@@ -139,6 +143,29 @@ impl ProjectService {
         let updated = project.clone();
         self.save_projects()?;
         Ok(updated)
+    }
+
+    /// Renames the project's folder on disk. Records, versions and the cloud link live inside the
+    /// folder, so they stay as they are; so does the marker the project is found by.
+    pub fn rename_project(&mut self, id: &str, name: &str) -> Result<Project, String> {
+        let project = self.get_project(id).ok_or_else(|| format!("PROJECT_NOT_FOUND:{id}"))?;
+        if project.missing {
+            return Err(format!("PATH_NOT_FOUND:{}", project.path));
+        }
+        let old_dir = PathBuf::from(&project.path);
+        let new_dir = rename::rename_folder(&old_dir, name)?;
+        let new_path = new_dir.to_string_lossy().into_owned();
+        let index = self.projects.iter().position(|p| p.id == id).expect("listed above");
+        self.projects[index].path = new_path.clone();
+        self.projects[index].name = folder_name(&new_dir);
+        if let Err(error) = self.save_projects() {
+            // The list could not be written: put the folder back where the list says it is.
+            let _ = fs::rename(&new_dir, &old_dir);
+            self.projects[index].path = project.path.clone();
+            self.projects[index].name = project.name.clone();
+            return Err(error);
+        }
+        self.get_project(id).ok_or_else(|| format!("PROJECT_NOT_FOUND:{id}"))
     }
 
     /// Finds missing projects whose folder was renamed or moved next to its old location, using the
@@ -386,6 +413,25 @@ mod tests {
         let moved = svc.relocate_project(&added.id, other.to_str().unwrap()).unwrap();
         assert_eq!(moved.name, "picked-by-hand");
         assert!(!svc.list_projects()[0].missing);
+    }
+
+    #[test]
+    fn renaming_a_project_renames_its_folder() {
+        let (storage, _dir) = temp_storage();
+        let root = tempfile::TempDir::new().unwrap();
+        let folder = root.path().join("XX");
+        fs::create_dir_all(folder.join(".git")).unwrap();
+        let mut svc = ProjectService::new(&storage);
+        let project = svc.add_project(folder.to_str().unwrap()).unwrap();
+
+        let renamed = svc.rename_project(&project.id, "11").unwrap();
+        assert_eq!(renamed.name, "11");
+        assert_eq!(Path::new(&renamed.path), root.path().join("11"));
+        assert!(!renamed.missing);
+        assert_eq!(read_marker(Path::new(&renamed.path)).as_deref(), Some(project.id.as_str()));
+        // Kept across restarts.
+        let reloaded = ProjectService::new(&storage);
+        assert_eq!(reloaded.list_projects()[0].name, "11");
     }
 
     #[test]

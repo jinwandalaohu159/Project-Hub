@@ -58,6 +58,14 @@ export const MCP_TOOL_DOCS: Record<string, McpToolDoc> = {
     sampleResult: () =>
       json({ added: true, project: "new-app", path: "D:/Projects/new-app", versioning_switched_on: true, first_record_saved: true }),
   },
+  rename_project: {
+    group: "projects",
+    summary: "mcpToolRenameProject",
+    returns: "mcpReturnsRenameProject",
+    params: { ...PROJECT, name: "mcpParamNewFolderName" },
+    example: ({ project }) => ({ project, name: "my-app-v2" }),
+    sampleResult: () => json({ project: "my-app-v2", path: "D:/Projects/my-app-v2", old_path: "D:/Projects/my-app" }),
+  },
 
   get_status: {
     group: "records",
@@ -204,6 +212,15 @@ export const MCP_TOOL_DOCS: Record<string, McpToolDoc> = {
     example: ({ repo }) => ({ repo }),
     sampleResult: () =>
       json({ imported: true, project: "my-app", path: "D:/WorkSpace/Projects/my-app", next: "Use the other tools with this path as project." }),
+  },
+  rename_repo: {
+    group: "repos",
+    summary: "mcpToolRenameRepo",
+    returns: "mcpReturnsRenameRepo",
+    params: { ...REPO, name: "mcpParamNewRepoName" },
+    example: ({ repo }) => ({ repo, name: "my-app-v2" }),
+    sampleResult: () =>
+      json({ repo: "me/my-app-v2", address: "https://github.com/me/my-app-v2", local_projects_relinked: ["D:/Projects/my-app"] }),
   },
 
   get_release_info: {

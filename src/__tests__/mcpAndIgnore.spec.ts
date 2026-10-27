@@ -79,12 +79,12 @@ describe("MCP tool details", () => {
 
   it("documents every tool the backend offers", () => {
     const names = [
-      "list_projects", "add_project",
+      "list_projects", "add_project", "rename_project",
       "get_status", "get_diff", "save_record", "list_records", "restore_record",
       "list_versions", "create_version", "switch_version",
       "get_ignore_rules", "update_ignore_rules",
       "upload_project", "download_project",
-      "list_repos", "get_repo_history", "list_repo_files", "read_repo_file", "import_repo",
+      "list_repos", "get_repo_history", "list_repo_files", "read_repo_file", "import_repo", "rename_repo",
       "get_release_info", "publish_release", "get_release_status",
     ];
     for (const name of names) {

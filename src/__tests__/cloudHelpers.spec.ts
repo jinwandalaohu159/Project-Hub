@@ -1,10 +1,12 @@
 import { describe, it, expect } from "vitest";
+import { isRename, noteRename, rekeyRepo } from "../utils/cloudRenames";
 import { commitUrl, fileUrl, repoUrl } from "../utils/githubUrls";
 import { createSharedRequests } from "../utils/sharedRequest";
 import { joinNativePath } from "../utils/path";
 import type { CloudRepo } from "../types";
 
 const repo: CloudRepo = {
+  id: "R_1",
   full_name: "me/site",
   owner: "me",
   name: "site",
@@ -45,5 +47,21 @@ describe("shared requests", () => {
     expect(calls).toBe(2);
     await once("a", task);
     expect(calls).toBe(3);
+  });
+});
+
+describe("renamed repositories", () => {
+  it("keep what was read of them under the new name", () => {
+    const cache = new Map<string, number>([
+      ["me/site", 1],
+      ["me/site\nmain", 2],
+      ["me/site@abc", 3],
+      ["me/site-old", 4],
+    ]);
+    rekeyRepo(cache, "me/site", "me/web");
+    expect([...cache.keys()].sort()).toEqual(["me/site-old", "me/web", "me/web\nmain", "me/web@abc"]);
+    noteRename("me/site", "me/web");
+    expect(isRename("me/site", "me/web")).toBe(true);
+    expect(isRename("me/site", "me/other")).toBe(false);
   });
 });

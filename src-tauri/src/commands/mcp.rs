@@ -62,6 +62,12 @@ impl mcp::McpHost for AppHost {
         Ok(project)
     }
 
+    fn rename_project(&self, id: &str, name: &str) -> Result<project_service::Project, String> {
+        let project = super::projects::rename_project_folder(&self.app, id, name)?;
+        let _ = self.app.emit(PROJECTS_CHANGED_EVENT, serde_json::json!({ "project_id": project.id }));
+        Ok(project)
+    }
+
     /// Logged like the app's own operations, and the window refreshes the project.
     fn on_changed(&self, project: &project_service::Project, action: &str, summary: &str) {
         append_project_log(&project.id, &project.name, action, &format!("{}: {} (MCP)", project.name, summary));

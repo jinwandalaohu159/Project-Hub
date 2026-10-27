@@ -1,5 +1,5 @@
 //! The account's repositories: its own, those it works on, and its organizations', most recently
-//! changed first.
+//! changed first; and renaming one.
 
 use super::graphql::{self, Connection, Login, Named};
 use serde::{Deserialize, Serialize};
@@ -10,6 +10,8 @@ const MAX_PAGES: usize = 10;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct CloudRepo {
+    /// GitHub's id for the repository; unlike its name it never changes.
+    pub id: String,
     pub full_name: String,
     pub owner: String,
     pub name: String,
@@ -30,7 +32,7 @@ query($after: String) {
                  orderBy: {field: PUSHED_AT, direction: DESC}) {
       pageInfo { hasNextPage endCursor }
       nodes {
-        nameWithOwner name owner { login } description isPrivate isFork isArchived pushedAt url
+        id nameWithOwner name owner { login } description isPrivate isFork isArchived pushedAt url
         defaultBranchRef { name }
       }
     }
@@ -50,6 +52,7 @@ struct Viewer {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RepoNode {
+    id: String,
     name_with_owner: String,
     name: String,
     owner: Login,
@@ -65,6 +68,7 @@ struct RepoNode {
 impl From<RepoNode> for CloudRepo {
     fn from(node: RepoNode) -> CloudRepo {
         CloudRepo {
+            id: node.id,
             full_name: node.name_with_owner,
             owner: node.owner.login,
             name: node.name,
@@ -93,16 +97,91 @@ pub fn list_repos(token: &str) -> Result<Vec<CloudRepo>, String> {
     Ok(repos)
 }
 
+/// A repository as the REST API describes it (renaming answers with one).
+#[derive(Deserialize)]
+struct RestRepo {
+    node_id: String,
+    full_name: String,
+    name: String,
+    owner: Login,
+    description: Option<String>,
+    private: bool,
+    fork: bool,
+    archived: bool,
+    pushed_at: Option<String>,
+    html_url: String,
+    default_branch: Option<String>,
+}
+
+impl From<RestRepo> for CloudRepo {
+    fn from(repo: RestRepo) -> CloudRepo {
+        CloudRepo {
+            id: repo.node_id,
+            full_name: repo.full_name,
+            owner: repo.owner.login,
+            name: repo.name,
+            description: repo.description.filter(|text| !text.trim().is_empty()),
+            private: repo.private,
+            fork: repo.fork,
+            archived: repo.archived,
+            pushed_at: repo.pushed_at,
+            html_url: repo.html_url,
+            default_branch: repo.default_branch,
+        }
+    }
+}
+
+/// `name` if GitHub takes it as is: letters, digits, `.`, `-` and `_` (GitHub would quietly turn
+/// anything else into `-`, so the name would not be the one asked for).
+pub fn check_repo_name(name: &str) -> Result<&str, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("NAME_EMPTY".to_string());
+    }
+    let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_');
+    if name == "." || name == ".." || name.len() > 100 || !name.chars().all(allowed) {
+        return Err("REPO_NAME_INVALID".to_string());
+    }
+    Ok(name)
+}
+
+/// Renames `owner/name` on GitHub. Its records, versions, files and settings stay; GitHub sends
+/// the old address on to the new one.
+pub fn rename_repo(token: &str, owner: &str, name: &str, new_name: &str) -> Result<CloudRepo, String> {
+    let new_name = check_repo_name(new_name)?;
+    let repo: RestRepo = super::send(|| {
+        crate::github::request("PATCH", &format!("/repos/{owner}/{name}"), token).send_json(json!({ "name": new_name }))
+    })
+    .map_err(|error| match error.split_once(' ').map(|(code, _)| code) {
+        Some("GITHUB_API_ERROR:404") => "CLOUD_REPO_NOT_FOUND".to_string(),
+        Some("GITHUB_API_ERROR:403") => "REPO_RENAME_FORBIDDEN".to_string(),
+        Some("GITHUB_API_ERROR:422") => format!("REPO_NAME_TAKEN:{new_name}"),
+        _ => error,
+    })?
+    .into_json()
+    .map_err(|e| e.to_string())?;
+    Ok(repo.into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repository_names_are_the_ones_github_keeps() {
+        assert_eq!(check_repo_name(" my-app.v2_x ").unwrap(), "my-app.v2_x");
+        assert_eq!(check_repo_name("").unwrap_err(), "NAME_EMPTY");
+        for name in ["my app", "我的", "a/b", "..", &"a".repeat(101)] {
+            assert_eq!(check_repo_name(name).unwrap_err(), "REPO_NAME_INVALID", "{name}");
+        }
+    }
 
     #[test]
     fn repositories_are_read_from_graphql() {
         let answer = json!({ "data": { "viewer": { "repositories": {
             "pageInfo": { "hasNextPage": false, "endCursor": "c1" },
             "nodes": [{
-                "nameWithOwner": "me/site", "name": "site", "owner": { "login": "me" }, "description": " ",
+                "id": "R_1", "nameWithOwner": "me/site", "name": "site", "owner": { "login": "me" }, "description": " ",
                 "isPrivate": true, "isFork": false, "isArchived": false, "pushedAt": "2026-10-01T10:00:00Z",
                 "url": "https://github.com/me/site", "defaultBranchRef": null
             }]

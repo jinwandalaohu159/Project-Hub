@@ -4,6 +4,7 @@ import { useCloudRepos } from "./useCloudRepos";
 import { useCloudView } from "./useCloudView";
 import { useI18n } from "./useI18n";
 import { errorText } from "../utils/errors";
+import { isRename, onRepoRenamed, rekeyRepo } from "../utils/cloudRenames";
 import { buildCloudTree } from "../utils/cloudTree";
 import { languageForPath } from "../utils/monaco";
 import type { FileNode } from "./useFileStore";
@@ -21,6 +22,9 @@ const treeError = ref<string | null>(null);
 const selectedFile = ref<CloudTreeEntry | null>(null);
 let entries = new Map<string, CloudTreeEntry>();
 let started = false;
+
+// A renamed repository keeps the files read of it, under the new name.
+onRepoRenamed((from, to) => rekeyRepo(treeCache, from, to));
 
 /** The files of the cloud version on screen, and the one opened in the content panel. */
 export function useCloudFiles() {
@@ -84,7 +88,7 @@ export function useCloudFiles() {
     started = true;
     effectScope(true).run(() => {
       watch(selectedRepo, (repo, previous) => {
-        if (repo?.full_name !== previous?.full_name) selectedFile.value = null;
+        if (repo?.full_name !== previous?.full_name && !isRename(previous?.full_name, repo?.full_name)) selectedFile.value = null;
       });
       watch(wantedKey, (key) => {
         if (key !== treeKey.value) void loadTree();

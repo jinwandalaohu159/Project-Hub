@@ -1,13 +1,13 @@
-//! The projects Project Hub manages, and adding a folder as one.
+//! The projects Project Hub manages: adding a folder as one, and renaming one's folder.
 
-use super::{pretty, read_only, str_arg, writes};
+use super::{pretty, read_only, resolve_project, str_arg, writes};
 use crate::mcp::McpHost;
 use git_service::GitService;
 use project_service::same_path;
 use serde_json::{json, Value};
 use std::path::Path;
 
-pub(super) fn definitions(_project: &Value) -> Vec<Value> {
+pub(super) fn definitions(project: &Value) -> Vec<Value> {
     vec![
         json!({
             "name": "list_projects",
@@ -27,6 +27,19 @@ pub(super) fn definitions(_project: &Value) -> Vec<Value> {
             },
             "annotations": writes("Add project", false, true, false)
         }),
+        json!({
+            "name": "rename_project",
+            "description": "Rename a project's folder on disk. Its records, versions and GitHub link stay; use the new path afterwards. Ask the user first: terminals and editors open in the old folder need to reopen it.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": project,
+                    "name": { "type": "string", "description": "New folder name, without a path." }
+                },
+                "required": ["project", "name"]
+            },
+            "annotations": writes("Rename project", false, true, false)
+        }),
     ]
 }
 
@@ -34,6 +47,7 @@ pub(super) fn call(host: &dyn McpHost, name: &str, args: &Value) -> Option<Resul
     Some(match name {
         "list_projects" => list_projects(host),
         "add_project" => add_project(host, args),
+        "rename_project" => rename_project(host, args),
         _ => return None,
     })
 }
@@ -70,6 +84,13 @@ fn add_project(host: &dyn McpHost, args: &Value) -> Result<String, String> {
     }))
 }
 
+fn rename_project(host: &dyn McpHost, args: &Value) -> Result<String, String> {
+    let project = resolve_project(host, str_arg(args, "project"))?;
+    let renamed = host.rename_project(&project.id, str_arg(args, "name"))?;
+    host.on_changed(&renamed, "project.rename", &format!("{} -> {}", project.name, renamed.name));
+    pretty(json!({ "project": renamed.name, "path": renamed.path, "old_path": project.path }))
+}
+
 #[cfg(test)]
 mod tests {
     use crate::mcp::test_support::{call, host_with_repo, text};
@@ -91,5 +112,20 @@ mod tests {
         assert!(text(&again).contains("Already a project"));
         let listed = call(&host, "list_projects", json!({}));
         assert_eq!(text(&listed).matches("\"path\"").count(), 2);
+    }
+
+    #[test]
+    fn a_project_folder_is_renamed() {
+        let (host, dir) = host_with_repo();
+        // Next to the temporary folder, under a name no other test uses.
+        let name = format!("renamed{}", dir.path().file_name().unwrap().to_string_lossy());
+        let renamed = call(&host, "rename_project", json!({ "project": "Demo", "name": name }));
+        assert_eq!(renamed["result"]["isError"], false, "{renamed}");
+        let new_path = dir.path().parent().unwrap().join(&name);
+        assert!(new_path.join(".git").is_dir());
+        assert!(!dir.path().exists());
+        assert!(text(&renamed).contains(&format!("\"project\": \"{name}\"")));
+        // Put back so the temporary folder is cleaned up.
+        std::fs::rename(&new_path, dir.path()).unwrap();
     }
 }

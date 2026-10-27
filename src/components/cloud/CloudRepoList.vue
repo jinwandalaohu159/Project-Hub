@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
-import { Github, Lock, RefreshCw, Search, X } from "lucide-vue-next";
+import { Github, Lock, Pencil, RefreshCw, Search, X } from "lucide-vue-next";
 import Tooltip from "../Tooltip.vue";
 import PanelResizer from "../PanelResizer.vue";
+import ContextMenu from "../ContextMenu.vue";
+import InlineNameInput from "../InlineNameInput.vue";
 import { useCloudRepos } from "../../composables/useCloudRepos";
 import { useCloudView } from "../../composables/useCloudView";
+import { useCloudRename } from "../../composables/useCloudRename";
 import { useAccount } from "../../composables/useAccount";
 import { useI18n } from "../../composables/useI18n";
 import { usePersistentRef, clamp } from "../../composables/usePersistentRef";
@@ -20,6 +23,7 @@ const { t } = useI18n();
 const { account, requestLogin } = useAccount();
 const { repos, reposLoading, reposError, selectedRepo, loadRepos, selectRepo } = useCloudRepos();
 const { prefetch, loadView } = useCloudView();
+const { renameRepo, shownName } = useCloudRename();
 
 const query = ref("");
 const listRef = ref<HTMLElement | null>(null);
@@ -48,7 +52,22 @@ watch(
 
 /** Other people's repositories show whose they are. */
 function label(repo: CloudRepo) {
-  return repo.owner === account.value?.login ? repo.name : repo.full_name;
+  const name = shownName(repo) ?? repo.name;
+  return repo.owner === account.value?.login ? name : `${repo.owner}/${name}`;
+}
+
+// Renaming: double-click the name, or "Rename" in the right-click menu; GitHub is asked after a confirmation.
+const renaming = ref<string | null>(null);
+const menu = ref<{ x: number; y: number; repo: CloudRepo } | null>(null);
+
+function startRename(repo: CloudRepo) {
+  menu.value = null;
+  renaming.value = repo.full_name;
+}
+
+function commitRename(repo: CloudRepo, name: string) {
+  renaming.value = null;
+  void renameRepo(repo, name);
 }
 
 function hover(repo: CloudRepo) {
@@ -123,18 +142,27 @@ function onResize(dy: number) {
       <TransitionGroup name="list" tag="div" class="relative">
         <div
           v-for="repo in shownRepos"
-          :key="repo.full_name"
+          :key="repo.id"
           class="ml-4 mr-4 px-3 py-1.5 cursor-pointer rounded-md transition-colors"
           :class="selectedRepo?.full_name === repo.full_name ? 'bg-surface-raised' : 'hover:bg-surface-raised'"
           @click="selectRepo(repo.full_name)"
           @mouseenter="hover(repo)"
           @mouseleave="leave"
+          @contextmenu.prevent="menu = { x: $event.clientX, y: $event.clientY, repo }"
         >
           <div class="flex items-center gap-1.5 min-w-0">
             <Lock v-if="repo.private" :size="12" class="shrink-0 text-muted" :aria-label="t('cloudPrivate')" />
+            <InlineNameInput
+              v-if="renaming === repo.full_name"
+              :value="repo.name"
+              @submit="commitRename(repo, $event)"
+              @cancel="renaming = null"
+            />
             <span
+              v-else
               class="text-sm truncate"
               :class="selectedRepo?.full_name === repo.full_name ? 'text-ink font-medium' : 'text-muted'"
+              @dblclick.stop="startRename(repo)"
             >{{ label(repo) }}</span>
             <span v-if="repo.fork" class="repo-tag">{{ t('cloudFork') }}</span>
             <span v-if="repo.archived" class="repo-tag">{{ t('cloudArchived') }}</span>
@@ -145,6 +173,11 @@ function onResize(dy: number) {
       </TransitionGroup>
     </div>
     <PanelResizer direction="vertical" @resize="onResize" @reset="listHeight = DEFAULT_LIST_HEIGHT" />
+    <ContextMenu :at="menu" @close="menu = null">
+      <button v-if="menu" class="menu-item" @click="startRename(menu.repo)">
+        <Pencil :size="14" class="text-muted" />{{ t('rename') }}
+      </button>
+    </ContextMenu>
   </template>
 </template>
 

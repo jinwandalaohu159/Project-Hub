@@ -4,6 +4,7 @@ import { useCloudRepos } from "./useCloudRepos";
 import { useI18n } from "./useI18n";
 import { errorText } from "../utils/errors";
 import { createSharedRequests } from "../utils/sharedRequest";
+import { isRename, onRepoRenamed, rekeyRepo } from "../utils/cloudRenames";
 import type { CloudBranch, CloudRecordPage, CloudRepo, CloudRepoOverview } from "../types";
 
 /** A repository's versions and records loaded this recently are shown without asking GitHub again. */
@@ -32,6 +33,13 @@ let viewToken = 0;
 let started = false;
 
 const recordKey = (repo: string, name: string) => `${repo}\n${name}`;
+
+// A renamed repository keeps what was read of it, under the new name.
+onRepoRenamed((from, to) => {
+  rekeyRepo(versionCache, from, to);
+  rekeyRepo(recordCache, from, to);
+  rekeyRepo(loadedAt, from, to);
+});
 
 /** A repository's versions, with the first page of `name`'s records (one request). */
 function fetchOverview(repo: CloudRepo, name: string | null) {
@@ -103,6 +111,11 @@ export function useCloudView() {
         () => (selectedRepo.value ? `${selectedRepo.value.full_name}\n${selectedRepo.value.default_branch}` : null),
         (key, previous) => {
           if (key === previous) return;
+          // Renamed: the same repository, still at the version being looked at.
+          if (isRename(previous?.split("\n")[0], key?.split("\n")[0])) {
+            showCached();
+            return;
+          }
           branch.value = null;
           void loadView();
         },

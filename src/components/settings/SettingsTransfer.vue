@@ -6,13 +6,15 @@ import { Download, FolderOpen, Loader2, Upload } from "lucide-vue-next";
 import ModalShell from "../ModalShell.vue";
 import HelpTip from "./HelpTip.vue";
 import { useProjectStore } from "../../composables/useProjectStore";
+import { useProjectFolders } from "../../composables/useProjectFolders";
 import { useAccount } from "../../composables/useAccount";
 import { useToast } from "../../composables/useToast";
 import { useI18n, type TranslationKey } from "../../composables/useI18n";
 import { errorText } from "../../utils/errors";
 import type { ExportReport, ImportPreview, ImportReport, ImportTargetState, ProjectIssue } from "../../types";
 
-const { loadProjects, autoRelocate } = useProjectStore();
+const { loadProjects } = useProjectStore();
+const { autoRelocate } = useProjectFolders();
 const { refresh: refreshAccount } = useAccount();
 const toast = useToast();
 const { t } = useI18n();

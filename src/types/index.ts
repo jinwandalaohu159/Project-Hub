@@ -205,6 +205,8 @@ export interface OpenerView {
 
 /** A repository of the signed-in GitHub account, as the cloud view lists it. */
 export interface CloudRepo {
+  /** GitHub's id for the repository; unlike its name it never changes. */
+  id: string;
   full_name: string;
   owner: string;
   name: string;
