@@ -4,6 +4,12 @@ export function joinPath(dirPath: string, name: string): string {
   return dirPath.endsWith("/") || dirPath.endsWith("\\") ? `${dirPath}${name}` : `${dirPath}/${name}`;
 }
 
+/** `name` inside `dirPath`, with the separator `dirPath` uses ("\\" on Windows paths), for showing. */
+export function joinNativePath(dirPath: string, name: string): string {
+  const separator = dirPath.includes("\\") ? "\\" : "/";
+  return `${dirPath.replace(/[\\/]+$/, "")}${separator}${name}`;
+}
+
 export function dirname(path: string): string {
   const slashIndex = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
   return slashIndex >= 0 ? path.slice(0, slashIndex) : path;

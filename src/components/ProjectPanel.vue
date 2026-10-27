@@ -6,12 +6,18 @@ import { useConfirm } from "../composables/useConfirm";
 import { useToast } from "../composables/useToast";
 import { usePersistentRef, clamp } from "../composables/usePersistentRef";
 import { useGuide } from "../composables/useGuide";
+import { useCloudMode } from "../composables/useCloudMode";
+import { useCloudRepos } from "../composables/useCloudRepos";
+import { useAccount } from "../composables/useAccount";
 import GitStatusPanel from "./GitStatusPanel.vue";
 import VersionList from "./VersionList.vue";
 import CommitLogPanel from "./CommitLogPanel.vue";
 import CloudSyncButton from "./CloudSyncButton.vue";
 import CloudDownloadButton from "./CloudDownloadButton.vue";
 import PanelResizer from "./PanelResizer.vue";
+import ProjectModeSwitch from "./cloud/ProjectModeSwitch.vue";
+import CloudRepoList from "./cloud/CloudRepoList.vue";
+import CloudRepoView from "./cloud/CloudRepoView.vue";
 import { BookOpen, FolderSearch, Search, TriangleAlert, X } from "lucide-vue-next";
 import Tooltip from "./Tooltip.vue";
 import type { Project } from "../types";
@@ -35,6 +41,9 @@ const { t } = useI18n();
 const { confirm } = useConfirm();
 const toast = useToast();
 const guide = useGuide();
+const { isCloud, start: startCloud } = useCloudMode();
+const { repos: cloudRepos, selectedRepo } = useCloudRepos();
+const { ensureLoaded } = useAccount();
 
 const projectQuery = ref("");
 const branchQuery = ref("");
@@ -42,18 +51,24 @@ const projectListRef = ref<HTMLElement | null>(null);
 const projectListHeight = usePersistentRef("project-list-height", DEFAULT_PROJECT_LIST_HEIGHT);
 
 onMounted(async () => {
+  void ensureLoaded().then(() => {
+    if (isCloud.value) startCloud();
+  });
   await loadProjects();
   await autoRelocate();
 });
 
 const currentBranch = computed(() => branches.value.find((branch) => branch.is_current) ?? null);
 
+/** The project or repository on screen, beside the switch. */
 const selectedProjectLabel = computed(() => {
-  const name = selectedProject.value?.name;
+  const name = isCloud.value ? selectedRepo.value?.name : selectedProject.value?.name;
   if (!name) return "";
   const chars = Array.from(name);
   return chars.length > 20 ? `${chars.slice(0, 20).join("")}...` : name;
 });
+
+const listCount = computed(() => (isCloud.value ? cloudRepos.value.length : projects.value.length));
 
 const orderedProjects = computed(() => {
   const selectedId = selectedProjectId.value;
@@ -108,7 +123,7 @@ function onProjectListResize(dy: number) {
     <div class="shrink-0 border-b border-border">
       <div class="pl-5 pr-5 pt-2.5 pb-1.5 flex items-center justify-between gap-2 border-b border-border-subtle">
         <div class="min-w-0 flex items-center gap-2">
-          <h3 class="text-xs font-semibold text-muted uppercase tracking-wider shrink-0">{{ t('currentProject') }}</h3>
+          <ProjectModeSwitch />
           <Transition name="fade" mode="out-in">
             <span
               v-if="selectedProjectLabel"
@@ -119,9 +134,10 @@ function onProjectListResize(dy: number) {
             </span>
           </Transition>
         </div>
-        <span v-if="projects.length > 0" class="text-[11px] text-muted min-w-5 h-5 flex items-center justify-center rounded bg-surface-raised">{{ projects.length }}</span>
+        <span v-if="listCount > 0" class="text-[11px] text-muted min-w-5 h-5 flex items-center justify-center rounded bg-surface-raised">{{ listCount }}</span>
       </div>
-      <div v-if="loading && projects.length === 0" class="text-xs text-muted text-center py-4">
+      <CloudRepoList v-if="isCloud" />
+      <div v-else-if="loading && projects.length === 0" class="text-xs text-muted text-center py-4">
         {{ t('loading') }}
       </div>
       <div v-else-if="projects.length === 0" class="flex flex-col items-center justify-center py-8 px-4">
@@ -203,7 +219,8 @@ function onProjectListResize(dy: number) {
       </template>
     </div>
 
-    <Transition name="fade" mode="out-in">
+    <CloudRepoView v-if="isCloud" />
+    <Transition v-else name="fade" mode="out-in">
       <div v-if="selectedProject?.missing" key="missing" class="flex-1 flex flex-col items-center justify-center gap-3 px-6 text-center">
         <TriangleAlert :size="26" class="text-warning" />
         <div>

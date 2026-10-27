@@ -7,9 +7,11 @@ use std::io::{BufRead, Write};
 
 const SERVER_NAME: &str = "project-hub";
 const SUPPORTED_PROTOCOLS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
-const INSTRUCTIONS: &str = "Project Hub keeps local versions of the user's projects. \
-Use get_status or get_diff to see unsaved work, then save_version with a short title and an optional \
-description to record it. Pass the project's folder path (your working directory works) or its name.";
+const INSTRUCTIONS: &str = "Project Hub keeps records (saved states) of the user's projects, in versions \
+(branches), and syncs them with the user's GitHub account. Use get_status or get_diff to see unsaved work, \
+then save_record with a short title and an optional description. Name a local project by its folder (your \
+working directory works) or its name, a GitHub repository by owner/name. Ask the user before anything that \
+replaces or throws away their work.";
 
 pub(super) fn rpc_error(id: Value, code: i64, message: &str) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })

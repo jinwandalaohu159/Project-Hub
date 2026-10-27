@@ -7,6 +7,7 @@ import SettingsGeneral from './settings/SettingsGeneral.vue'
 import SettingsCodeTheme from './settings/SettingsCodeTheme.vue'
 import SettingsUpdate from './settings/SettingsUpdate.vue'
 import SettingsAccount from './settings/SettingsAccount.vue'
+import SettingsCloudImport from './settings/SettingsCloudImport.vue'
 import SettingsMcp from './settings/SettingsMcp.vue'
 import SettingsStartup from './settings/SettingsStartup.vue'
 import SettingsLogs from './settings/SettingsLogs.vue'
@@ -45,6 +46,8 @@ function onPanelResize(dx: number) {
         <SettingsStartup />
 
         <SettingsAccount />
+
+        <SettingsCloudImport />
 
         <SettingsCodeTheme />
 

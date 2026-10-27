@@ -3,9 +3,10 @@ import { computed, ref, watch } from "vue";
 import { Loader2, Play } from "lucide-vue-next";
 import { useI18n } from "../../composables/useI18n";
 import { useProjectStore } from "../../composables/useProjectStore";
+import { useCloudRepos } from "../../composables/useCloudRepos";
 import { isReadOnly, useMcpTools } from "../../composables/useMcpTools";
 import { errorText } from "../../utils/errors";
-import { EXAMPLE_PROJECT, MCP_TOOL_DOCS } from "../../utils/mcpToolDocs";
+import { EXAMPLE_PROJECT, EXAMPLE_REPO, MCP_TOOL_DOCS } from "../../utils/mcpToolDocs";
 import type { McpTool } from "../../types";
 import SelectMenu from "../SelectMenu.vue";
 import CodeSnippet from "./CodeSnippet.vue";
@@ -17,6 +18,7 @@ const props = defineProps<{ tool: McpTool }>();
 const { t } = useI18n();
 const { projects, selectedProject } = useProjectStore();
 const { tryTool } = useMcpTools();
+const { repos, selectedRepo } = useCloudRepos();
 
 const doc = computed(() => MCP_TOOL_DOCS[props.tool.name]);
 const readOnly = computed(() => isReadOnly(props.tool));
@@ -35,18 +37,19 @@ const params = computed(() => {
   });
 });
 
-// Examples and "try it" use a real project, the one open in the app by default.
+// Examples and "try it" use a real project, the one open in the app by default, and the
+// repository last looked at in cloud mode.
+const needsProject = computed(() => params.value.some((param) => param.name === "project"));
 const tryProjectId = ref(selectedProject.value?.id ?? projects.value[0]?.id ?? "");
 const tryProject = computed(() => projects.value.find((project) => project.id === tryProjectId.value) ?? null);
 const projectOptions = computed(() => projects.value.map((project) => ({ value: project.id, label: project.name })));
 
-function exampleArgs(project: string) {
-  return doc.value ? doc.value.example(project, t) : {};
-}
-
-const exampleCall = computed(() =>
-  JSON.stringify({ name: props.tool.name, arguments: exampleArgs(tryProject.value?.path ?? EXAMPLE_PROJECT) }, null, 2),
+const exampleRepo = computed(() => selectedRepo.value?.full_name ?? repos.value[0]?.full_name ?? EXAMPLE_REPO);
+const exampleArgs = computed(() =>
+  doc.value ? doc.value.example({ project: tryProject.value?.path ?? EXAMPLE_PROJECT, repo: exampleRepo.value }, t) : {},
 );
+const exampleCall = computed(() => JSON.stringify({ name: props.tool.name, arguments: exampleArgs.value }, null, 2));
+const canTry = computed(() => !needsProject.value || projects.value.length > 0);
 
 const running = ref(false);
 const result = ref<{ text: string; failed: boolean } | null>(null);
@@ -56,11 +59,10 @@ watch([() => props.tool.name, tryProjectId], () => {
 });
 
 async function run() {
-  const project = tryProject.value;
-  if (running.value || (!project && params.value.some((param) => param.name === "project"))) return;
+  if (running.value || (needsProject.value && !tryProject.value)) return;
   running.value = true;
   try {
-    result.value = { text: await tryTool(props.tool.name, exampleArgs(project?.path ?? "")), failed: false };
+    result.value = { text: await tryTool(props.tool.name, exampleArgs.value), failed: false };
   } catch (error) {
     result.value = { text: errorText(error, t), failed: true };
   } finally {
@@ -106,9 +108,9 @@ async function run() {
       <p class="mb-2 text-xs leading-5 text-muted">{{ doc ? t(doc.returns) : '' }}</p>
 
       <template v-if="readOnly">
-        <p v-if="projects.length === 0" class="text-xs text-muted">{{ t('mcpToolTryNoProjects') }}</p>
+        <p v-if="!canTry" class="text-xs text-muted">{{ t('mcpToolTryNoProjects') }}</p>
         <div v-else class="try-row">
-          <div class="min-w-0 flex-1">
+          <div v-if="needsProject" class="min-w-0 flex-1">
             <SelectMenu v-model="tryProjectId" :options="projectOptions" size="sm" />
           </div>
           <button class="btn btn-secondary btn-sm shrink-0" :disabled="running" @click="run">
@@ -116,7 +118,7 @@ async function run() {
             {{ t('mcpToolTry') }}
           </button>
         </div>
-        <p v-if="projects.length > 0" class="mt-1.5 text-[11px] leading-4 text-muted">{{ t('mcpToolTryHint') }}</p>
+        <p v-if="canTry" class="mt-1.5 text-[11px] leading-4 text-muted">{{ t('mcpToolTryHint') }}</p>
         <Transition name="rise">
           <div v-if="result" class="mt-2" :class="{ 'try-failed': result.failed }">
             <CodeSnippet :label="t('mcpToolReturns')" :text="result.text" max-height="260px" />

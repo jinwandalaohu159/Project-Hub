@@ -11,7 +11,8 @@ pub mod facts;
 
 use crate::github::{
     self,
-    releases::{self, Release, RepoRef, WorkflowJob, WorkflowRun},
+    releases::{self, Release, WorkflowJob, WorkflowRun},
+    RepoRef,
 };
 use git_service::{GitService, RecordSummary, PUSH_REJECTED};
 use std::path::{Path, PathBuf};

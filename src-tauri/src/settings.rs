@@ -36,6 +36,8 @@ pub struct AppSettings {
     pub auto_update: bool,
     /// Programs to open project folders with.
     pub openers: crate::openers::OpenerPrefs,
+    /// Where cloud repositories are put on this computer; None: the default (see `cloud_import`).
+    pub cloud_import_dir: Option<String>,
 }
 
 impl Default for AppSettings {
@@ -48,6 +50,7 @@ impl Default for AppSettings {
             github: None,
             auto_update: true,
             openers: Default::default(),
+            cloud_import_dir: None,
         }
     }
 }

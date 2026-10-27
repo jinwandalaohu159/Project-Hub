@@ -225,12 +225,24 @@ const guide: Guide = {
     },
     {
       id: "agents",
-      title: "Let an agent save for you (MCP)",
-      summary: "Connect Claude Code and other coding agents to describe and save your work",
+      title: "Let an agent manage your projects (MCP)",
+      summary: "Connect Claude Code and other coding agents to save, switch versions, import repositories and publish",
       blocks: [
         {
           type: "paragraph",
-          text: "Project Hub runs an MCP server that only programs on this computer can reach. Once connected, a coding agent can see what changed, write the save notes, save a version, manage hidden files, and with the GitHub account signed in to Project Hub upload, download and publish the installers it built on GitHub Releases (or start a cloud build for every platform). The agent needs no GitHub access of its own.",
+          text: "Project Hub runs an MCP server that only programs on this computer can reach. Once connected, a coding agent can do what you do in the app, without GitHub access of its own:",
+        },
+        {
+          type: "list",
+          items: [
+            "**Projects**: list them, and add a folder on this computer as one.",
+            "**Changes and records**: see what changed, describe it and save it as a record, or go back to an earlier record.",
+            "**Versions**: create and switch versions; with unsaved changes the agent first asks you whether to save, put aside or discard them.",
+            "**Hidden files**: see and change which files are not saved.",
+            "**Sync with GitHub**: upload and download with the GitHub account signed in to Project Hub.",
+            "**Cloud repositories**: browse the account's repositories, their versions, records and files, or import one (by default into the cloud import location from the settings).",
+            "**Releases**: publish the installers it built on GitHub Releases, or start a cloud build for every platform.",
+          ],
         },
         {
           type: "steps",
@@ -244,7 +256,8 @@ const guide: Guide = {
         {
           type: "list",
           items: [
-            "**Tools** lists everything the agent can use; open one to see its parameters, an example call and what it returns.",
+            "**Tools** lists everything the agent can use, grouped as above; open one to see its parameters, an example call and what it returns.",
+            "The agent names a project by its folder or name, and a GitHub repository by owner/name (just the name for the account's own).",
             "Tools marked **Read only** have **Try it**, which shows exactly what the agent would get.",
             "To ship a new version, tell the agent \"Publish 1.2.0\": it looks up the release info, writes the notes, builds here and hands the files to Project Hub, which uploads them and makes the release public only once every file is there.",
             "After updating Project Hub, reconnect the agent (restarting it is enough) to pick up new tools.",

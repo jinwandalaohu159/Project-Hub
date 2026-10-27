@@ -1,16 +1,18 @@
-//! GitHub: the REST calls Project Hub makes for the signed-in account. The token is kept in
-//! `token`, repository addresses and names are tidied in `repo_url`, and releases (with the cloud
-//! builds that make them) are in `releases`.
+//! GitHub: the calls Project Hub makes for the signed-in account. The token is kept in `token`,
+//! repository addresses and names are tidied in `repo_url`, releases (with the cloud builds that
+//! make them) are in `releases`, and reading the account's repositories is in `browse`.
 
+pub mod browse;
 pub mod releases;
 mod repo_url;
 mod token;
 
 use crate::settings::GithubAccount;
 use serde::{Deserialize, Serialize};
+use std::sync::OnceLock;
 use std::time::Duration;
 
-pub use repo_url::{is_github_https, normalize_repo_url, sanitize_repo_name};
+pub use repo_url::{is_github_https, normalize_repo_url, sanitize_repo_name, RepoRef};
 pub use token::{delete_token, load_token, store_token};
 
 const API: &str = "https://api.github.com";
@@ -24,16 +26,21 @@ pub struct RepoInfo {
     pub private: bool,
 }
 
-fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(15))
-        .timeout(Duration::from_secs(60))
-        .build()
+/// One agent for every call, so its connections to GitHub stay open and are reused: on a slow or
+/// distant link the connection and encryption handshake costs more than the request itself.
+fn agent() -> &'static ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| {
+        ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(8))
+            .build()
+    })
 }
 
 fn request(method: &str, path: &str, token: &str) -> ureq::Request {
     agent()
         .request(method, &format!("{API}{path}"))
+        .timeout(Duration::from_secs(60))
         .set("Authorization", &format!("Bearer {token}"))
         .set("Accept", "application/vnd.github+json")
         .set("X-GitHub-Api-Version", "2022-11-28")

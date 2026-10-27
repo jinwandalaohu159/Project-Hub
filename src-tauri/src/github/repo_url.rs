@@ -1,5 +1,36 @@
 //! Repository addresses and names as GitHub accepts them.
 
+/// `owner/name` of a repository on GitHub.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepoRef {
+    pub owner: String,
+    pub name: String,
+}
+
+impl RepoRef {
+    /// From a clone address such as https://github.com/owner/name.git.
+    pub fn from_url(url: &str) -> Option<RepoRef> {
+        let rest = url.trim().strip_prefix("https://github.com/")?;
+        let rest = rest.trim_end_matches('/').trim_end_matches(".git");
+        let (owner, name) = rest.split_once('/')?;
+        (!owner.is_empty() && !name.is_empty() && !name.contains('/'))
+            .then(|| RepoRef { owner: owner.to_string(), name: name.to_string() })
+    }
+
+    /// The REST API path of `rest` in this repository.
+    pub(super) fn path(&self, rest: &str) -> String {
+        format!("/repos/{}/{}{rest}", self.owner, self.name)
+    }
+
+    pub fn full_name(&self) -> String {
+        format!("{}/{}", self.owner, self.name)
+    }
+
+    pub fn clone_url(&self) -> String {
+        format!("https://github.com/{}/{}.git", self.owner, self.name)
+    }
+}
+
 pub fn is_github_https(url: &str) -> bool {
     url.trim().to_lowercase().starts_with("https://github.com/")
 }
@@ -52,6 +83,19 @@ pub fn sanitize_repo_name(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repositories_come_from_clone_addresses() {
+        assert_eq!(
+            RepoRef::from_url("https://github.com/me/app.git"),
+            Some(RepoRef { owner: "me".into(), name: "app".into() })
+        );
+        assert_eq!(RepoRef::from_url("https://github.com/me/app/").map(|r| r.full_name()), Some("me/app".into()));
+        assert!(RepoRef::from_url("https://gitlab.com/me/app.git").is_none());
+        assert!(RepoRef::from_url("https://github.com/me").is_none());
+        let repo = RepoRef::from_url("https://github.com/me/app").unwrap();
+        assert_eq!(RepoRef::from_url(&repo.clone_url()), Some(repo));
+    }
 
     #[test]
     fn normalizes_repo_addresses() {

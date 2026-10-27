@@ -62,6 +62,7 @@ pub(crate) async fn github_logout(app: tauri::AppHandle) -> Result<(), String> {
         let state = app.state::<AppState>();
         update_settings(&state, |settings| settings.github = None)?;
         github::delete_token();
+        github::browse::forget_saved_repos();
         Ok(())
     })
     .await

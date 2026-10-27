@@ -1,35 +1,9 @@
 //! GitHub Releases and Actions for the signed-in account: creating a release, attaching
 //! installers, publishing it, and following the cloud build a version tag starts.
 
-use super::{api_error, request, USER_AGENT};
+use super::{api_error, request, RepoRef, USER_AGENT};
 use serde::{Deserialize, Serialize};
 use std::{fs::File, path::Path, time::Duration};
-
-/// `owner/name` of a repository on GitHub.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RepoRef {
-    pub owner: String,
-    pub name: String,
-}
-
-impl RepoRef {
-    /// From a clone address such as https://github.com/owner/name.git.
-    pub fn from_url(url: &str) -> Option<RepoRef> {
-        let rest = url.trim().strip_prefix("https://github.com/")?;
-        let rest = rest.trim_end_matches('/').trim_end_matches(".git");
-        let (owner, name) = rest.split_once('/')?;
-        (!owner.is_empty() && !name.is_empty() && !name.contains('/'))
-            .then(|| RepoRef { owner: owner.to_string(), name: name.to_string() })
-    }
-
-    fn path(&self, rest: &str) -> String {
-        format!("/repos/{}/{}{rest}", self.owner, self.name)
-    }
-
-    pub fn full_name(&self) -> String {
-        format!("{}/{}", self.owner, self.name)
-    }
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReleaseAsset {
@@ -198,17 +172,6 @@ fn percent_encode(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn repositories_come_from_clone_addresses() {
-        assert_eq!(
-            RepoRef::from_url("https://github.com/me/app.git"),
-            Some(RepoRef { owner: "me".into(), name: "app".into() })
-        );
-        assert_eq!(RepoRef::from_url("https://github.com/me/app/").map(|r| r.full_name()), Some("me/app".into()));
-        assert!(RepoRef::from_url("https://gitlab.com/me/app.git").is_none());
-        assert!(RepoRef::from_url("https://github.com/me").is_none());
-    }
 
     #[test]
     fn asset_names_are_encoded_for_the_upload_address() {

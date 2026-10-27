@@ -202,3 +202,73 @@ export interface OpenerView {
   custom: boolean;
   hidden: boolean;
 }
+
+/** A repository of the signed-in GitHub account, as the cloud view lists it. */
+export interface CloudRepo {
+  full_name: string;
+  owner: string;
+  name: string;
+  description: string | null;
+  private: boolean;
+  fork: boolean;
+  archived: boolean;
+  pushed_at: string | null;
+  html_url: string;
+  /** null while the repository has no record yet. */
+  default_branch: string | null;
+}
+
+export interface CloudBranch {
+  name: string;
+  last_commit_message: string | null;
+  last_commit_time: string | null;
+}
+
+export interface CloudCommit {
+  hash: string;
+  message: string;
+  body: string;
+  author: string;
+  time: string | null;
+}
+
+/** One page of a cloud version's records, newest first. */
+export interface CloudRecordPage {
+  /** The version's latest record, which its files are read from. */
+  head: string | null;
+  commits: CloudCommit[];
+  total: number;
+  /** Where the next page starts; null on the last one. */
+  next: string | null;
+}
+
+export interface CloudRepoOverview {
+  branches: CloudBranch[];
+  branch_count: number;
+  records: CloudRecordPage;
+}
+
+export interface CloudTreeEntry {
+  path: string;
+  is_dir: boolean;
+  size: number | null;
+  sha: string;
+}
+
+export interface CloudTree {
+  entries: CloudTreeEntry[];
+  truncated: boolean;
+}
+
+export interface CloudFile {
+  text: string | null;
+  binary: boolean;
+  too_large: boolean;
+}
+
+/** The folder cloud repositories are imported into. */
+export interface ImportDirView {
+  path: string;
+  /** No folder was chosen: `path` is the default for this computer. */
+  is_default: boolean;
+}

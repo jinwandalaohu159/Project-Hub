@@ -31,8 +31,8 @@ describe("ignoreRuleFor", () => {
 });
 
 const readTool: McpTool = {
-  name: "get_history",
-  description: "List recent save records of the current version.",
+  name: "list_records",
+  description: "List the records of the current version, newest first.",
   inputSchema: {
     properties: { project: { type: "string" }, limit: { type: "integer" } },
     required: ["project"],
@@ -78,7 +78,16 @@ describe("MCP tool details", () => {
   });
 
   it("documents every tool the backend offers", () => {
-    for (const name of ["list_projects", "get_status", "get_diff", "save_version", "get_history", "get_ignore_rules", "update_ignore_rules", "upload_to_cloud", "download_from_cloud", "get_release_info", "publish_release", "get_release_status"]) {
+    const names = [
+      "list_projects", "add_project",
+      "get_status", "get_diff", "save_record", "list_records", "restore_record",
+      "list_versions", "create_version", "switch_version",
+      "get_ignore_rules", "update_ignore_rules",
+      "upload_project", "download_project",
+      "list_repos", "get_repo_history", "list_repo_files", "read_repo_file", "import_repo",
+      "get_release_info", "publish_release", "get_release_status",
+    ];
+    for (const name of names) {
       expect(MCP_TOOL_DOCS[name], name).toBeDefined();
     }
   });

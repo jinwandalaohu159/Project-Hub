@@ -2,6 +2,7 @@
 
 use super::protocol::handle_message;
 use super::McpHost;
+use crate::settings::AppSettings;
 use git_service::Identity;
 use project_service::Project;
 use serde_json::{json, Value};
@@ -9,7 +10,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 pub(crate) struct TestHost {
-    projects: Vec<Project>,
+    projects: Mutex<Vec<Project>>,
     /// Titles of the records tools saved.
     pub(crate) saved: Mutex<Vec<String>>,
     /// Every change tools reported, as (action, summary).
@@ -18,10 +19,19 @@ pub(crate) struct TestHost {
 
 impl McpHost for TestHost {
     fn projects(&self) -> Vec<Project> {
-        self.projects.clone()
+        self.projects.lock().unwrap().clone()
     }
     fn identity(&self) -> Option<Identity> {
         Some(Identity { name: "Agent".into(), email: "agent@example.com".into() })
+    }
+    fn settings(&self) -> AppSettings {
+        AppSettings::default()
+    }
+    fn add_project(&self, path: &str) -> Result<Project, String> {
+        let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let project = test_project(&format!("p{}", self.projects.lock().unwrap().len() + 1), &name, path);
+        self.projects.lock().unwrap().push(project.clone());
+        Ok(project)
     }
     fn on_changed(&self, _project: &Project, action: &str, summary: &str) {
         if action == "save.create" {
@@ -43,15 +53,24 @@ pub(crate) fn host_with_repo() -> (TestHost, tempfile::TempDir) {
     std::fs::write(dir.path().join("a.txt"), "one").unwrap();
     git(dir.path(), &["add", "."]);
     git(dir.path(), &["commit", "-m", "init"]);
-    let project = Project {
-        id: "p1".into(),
-        name: "Demo".into(),
-        path: dir.path().to_string_lossy().to_string(),
+    let project = test_project("p1", "Demo", &dir.path().to_string_lossy());
+    (TestHost { projects: Mutex::new(vec![project]), saved: Mutex::new(vec![]), changes: Mutex::new(vec![]) }, dir)
+}
+
+fn test_project(id: &str, name: &str, path: &str) -> Project {
+    Project {
+        id: id.into(),
+        name: name.into(),
+        path: path.into(),
         is_git_repo: true,
         added_at: chrono::Utc::now(),
         missing: false,
-    };
-    (TestHost { projects: vec![project], saved: Mutex::new(vec![]), changes: Mutex::new(vec![]) }, dir)
+    }
+}
+
+/// The text a tool answered with.
+pub(crate) fn text(response: &Value) -> String {
+    response["result"]["content"][0]["text"].as_str().unwrap_or_default().to_string()
 }
 
 pub(crate) fn call(host: &TestHost, name: &str, args: Value) -> Value {

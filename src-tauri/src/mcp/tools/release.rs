@@ -2,8 +2,8 @@
 //! (see `crate::release`), so agents never need their own GitHub access. The agent builds; these
 //! tools hand its files to GitHub, or start the project's cloud build, and report progress.
 
-use super::{agent_error, resolve_project, str_arg, str_list};
-use crate::github::{self, releases::RepoRef};
+use super::{bool_arg, pretty, read_only_online, resolve_project, str_arg, str_list, writes};
+use crate::github::{self, RepoRef};
 use crate::mcp::McpHost;
 use crate::release::{facts, ReleaseTarget, NOTES_RECORDS};
 use git_service::GitService;
@@ -14,57 +14,52 @@ pub(super) fn definitions(project: &Value) -> Vec<Value> {
     vec![
         json!({
             "name": "get_release_info",
-            "description": "Everything needed before publishing a release: the GitHub repository, the latest release, a suggested next version, the save records since the latest release (to write the notes), the version numbers in the project's files, and whether the project has a cloud build (a GitHub Actions workflow started by version tags).",
+            "description": "Gather what publishing a release needs: the GitHub repository, the latest release, a suggested next version, the records since then (for the notes), the version numbers in the project's files, whether the project has a cloud build, and what is still missing.",
             "inputSchema": { "type": "object", "properties": { "project": project }, "required": ["project"] },
-            "annotations": { "title": "Release info", "readOnlyHint": true, "openWorldHint": true }
+            "annotations": read_only_online("Release info")
         }),
         json!({
             "name": "publish_release",
-            "description": "Publish a version on GitHub Releases with the account signed in to Project Hub. Save and build first. Give files (installers or archives you built on this computer) and/or cloud_build: true (uploads the version tag, which starts the project's release workflow on GitHub to build the other platforms). Files go to a draft that becomes public only once all are uploaded. Calling again with the same version and files attaches them to that release (e.g. after a cloud build created it).",
+            "description": "Publish a version on GitHub Releases with the account signed in to Project Hub; save_record and build first. Give files built on this computer and/or cloud_build: true (uploads the version tag, which starts the project's release workflow on GitHub). Files go to a draft that becomes public once all are uploaded; calling again with the same version attaches more files to it.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "project": project,
                     "version": { "type": "string", "description": "Version number, e.g. 1.2.0 (the tag becomes v1.2.0)." },
                     "title": { "type": "string", "description": "Release title (default: the tag)." },
-                    "notes": { "type": "string", "description": "Release notes in Markdown (default: the titles of the save records since the last release)." },
-                    "files": { "type": "array", "items": { "type": "string" }, "description": "Absolute paths of files to attach." },
-                    "cloud_build": { "type": "boolean", "description": "Upload the version tag to start the project's release workflow on GitHub." },
-                    "prerelease": { "type": "boolean", "description": "Mark as a pre-release (not offered as the latest version)." }
+                    "notes": { "type": "string", "description": "Release notes in Markdown (default: the titles of the records since the last release)." },
+                    "files": { "type": "array", "items": { "type": "string" }, "description": "Absolute paths of the files to attach." },
+                    "cloud_build": { "type": "boolean", "description": "Upload the version tag to start the project's release workflow on GitHub (default false)." },
+                    "prerelease": { "type": "boolean", "description": "Mark as a pre-release, not offered as the latest version (default false)." }
                 },
                 "required": ["project", "version"]
             },
             // Public and visible to everyone who can see the repository.
-            "annotations": { "title": "Publish release", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true }
+            "annotations": writes("Publish release", false, true, true)
         }),
         json!({
             "name": "get_release_status",
-            "description": "How a release is doing: draft or published, the files attached, and the cloud build runs its version tag started (each platform's job and result).",
+            "description": "Show how a release is doing: draft or published, its files, and the cloud build its version tag started (each platform's job and result).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "project": project,
-                    "version": { "type": "string", "description": "Version to look at (default: the newest release)." }
+                    "version": { "type": "string", "description": "Version number to look at (default: the newest release)." }
                 },
                 "required": ["project"]
             },
-            "annotations": { "title": "Release status", "readOnlyHint": true, "openWorldHint": true }
+            "annotations": read_only_online("Release status")
         }),
     ]
 }
 
 pub(super) fn call(host: &dyn McpHost, name: &str, args: &Value) -> Option<Result<String, String>> {
-    let result = match name {
+    Some(match name {
         "get_release_info" => release_info(host, args),
         "publish_release" => publish(host, args),
         "get_release_status" => release_status(host, args),
         _ => return None,
-    };
-    Some(result.map_err(agent_error))
-}
-
-fn pretty(value: Value) -> Result<String, String> {
-    serde_json::to_string_pretty(&value).map_err(|e| e.to_string())
+    })
 }
 
 /// Works without a repository or a sign-in too: then it says what is missing.
@@ -75,7 +70,7 @@ fn release_info(host: &dyn McpHost, args: &Value) -> Result<String, String> {
     let root = Path::new(path);
     let url = git.get_remote_url(path, "origin");
     let target = ReleaseTarget::open(&git, path).ok();
-    let account = crate::settings::load_settings().github.map(|account| account.login);
+    let account = host.settings().github.map(|account| account.login);
 
     let (latest, drafts, records) = match &target {
         Some(target) => {
@@ -95,12 +90,12 @@ fn release_info(host: &dyn McpHost, args: &Value) -> Result<String, String> {
         blockers.push("Project Hub is not signed in to GitHub: ask the user to sign in under Settings → GitHub account.".to_string());
     }
     match &url {
-        None => blockers.push("The project has no GitHub repository: upload_to_cloud with new_repository creates one.".to_string()),
+        None => blockers.push("The project has no GitHub repository: upload_project with new_repo creates one.".to_string()),
         Some(url) if RepoRef::from_url(url).is_none() => blockers.push(format!("The project's repository ({url}) is not on GitHub.")),
         Some(_) => {}
     }
     if unsaved > 0 {
-        blockers.push(format!("{unsaved} unsaved change(s): save_version before publishing (a release is made from the last saved record)."));
+        blockers.push(format!("{unsaved} unsaved change(s): save_record before publishing (a release is made from the last record)."));
     }
 
     pretty(json!({
@@ -123,7 +118,7 @@ fn release_info(host: &dyn McpHost, args: &Value) -> Result<String, String> {
         "cloud_build_workflows": facts::tag_workflows(root),
         "records_not_uploaded": git.sync_state(path).map(|state| state.ahead).unwrap_or(0),
         "blockers": blockers,
-        "how_to_publish": "Update the version in the project's files if it has them and save_version. Then either build here and publish_release with files (this platform only), or publish_release with cloud_build: true when cloud_build_workflows is not empty (to add one, write a GitHub Actions workflow started by pushing tags like v1.2.0 that builds each platform and creates the release, then save and upload it).",
+        "how_to_publish": "Update the version in the project's files if it has them and save_record. Then either build here and publish_release with files (this platform only), or publish_release with cloud_build: true when cloud_build_workflows is not empty (to add one, write a GitHub Actions workflow started by pushing tags like v1.2.0 that builds each platform and creates the release, then save_record and upload_project).",
     }))
 }
 
@@ -133,7 +128,7 @@ fn publish(host: &dyn McpHost, args: &Value) -> Result<String, String> {
     let target = ReleaseTarget::open(&git, &project.path)?;
     let tag = facts::tag_for(str_arg(args, "version"))?;
     let files: Vec<PathBuf> = str_list(args, "files").into_iter().map(PathBuf::from).collect();
-    let cloud_build = args.get("cloud_build").and_then(Value::as_bool).unwrap_or(false);
+    let cloud_build = bool_arg(args, "cloud_build", false);
     if files.is_empty() && !cloud_build {
         return Err("Nothing to publish: give files built on this computer and/or cloud_build: true.".to_string());
     }
@@ -141,13 +136,13 @@ fn publish(host: &dyn McpHost, args: &Value) -> Result<String, String> {
         return Err(format!("Not a file: {}", missing.display()));
     }
     if git.has_unsaved_changes(&project.path)? {
-        return Err("The project has unsaved changes. A release is made from the last saved record: save_version first.".to_string());
+        return Err("The project has unsaved changes. A release is made from the last record: save_record first.".to_string());
     }
 
     if cloud_build {
         let workflows = target.start_cloud_build(&tag).map_err(|error| {
             if error.starts_with("The project has no cloud build") {
-                format!("{error} Write one (it builds each platform and creates the release for the tag), save_version and upload_to_cloud, then try again.")
+                format!("{error} Write one (it builds each platform and creates the release for the tag), save_record and upload_project, then try again.")
             } else {
                 error
             }
@@ -164,15 +159,15 @@ fn publish(host: &dyn McpHost, args: &Value) -> Result<String, String> {
         ));
     }
 
-    let title = match str_arg(args, "title").trim() {
+    let title = match str_arg(args, "title") {
         "" => tag.clone(),
         title => title.to_string(),
     };
-    let notes = match str_arg(args, "notes").trim() {
+    let notes = match str_arg(args, "notes") {
         "" => target.default_notes()?,
         notes => notes.to_string(),
     };
-    let prerelease = args.get("prerelease").and_then(Value::as_bool).unwrap_or(false);
+    let prerelease = bool_arg(args, "prerelease", false);
     let release = target.publish_files(&tag, &title, &notes, prerelease, &files)?;
     host.on_changed(&project, "release.publish", &format!("{tag} ({} file(s))", files.len()));
     let uploaded: Vec<&str> = files.iter().filter_map(|file| file.file_name()?.to_str()).collect();
@@ -188,7 +183,7 @@ fn release_status(host: &dyn McpHost, args: &Value) -> Result<String, String> {
     let project = resolve_project(host, str_arg(args, "project"))?;
     let git = GitService::with_identity(host.identity());
     let target = ReleaseTarget::open(&git, &project.path)?;
-    let tag = match str_arg(args, "version").trim() {
+    let tag = match str_arg(args, "version") {
         "" => None,
         version => Some(facts::tag_for(version)?),
     };

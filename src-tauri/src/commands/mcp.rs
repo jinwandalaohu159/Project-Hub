@@ -9,6 +9,8 @@ use std::sync::Arc;
 use tauri::{Emitter, Manager};
 
 pub(crate) const REPO_CHANGED_EVENT: &str = "repo-changed";
+/// An agent added a project: the window reloads the project list.
+pub(crate) const PROJECTS_CHANGED_EVENT: &str = "projects-changed";
 
 #[derive(Default)]
 pub struct McpRuntime {
@@ -42,6 +44,22 @@ impl mcp::McpHost for AppHost {
 
     fn identity(&self) -> Option<git_service::Identity> {
         identity_of(&self.app.state::<AppState>())
+    }
+
+    fn settings(&self) -> settings::AppSettings {
+        self.app.state::<AppState>().settings.lock().map(|settings| settings.clone()).unwrap_or_default()
+    }
+
+    fn add_project(&self, path: &str) -> Result<project_service::Project, String> {
+        let project = self
+            .app
+            .state::<AppState>()
+            .project_service
+            .lock()
+            .map_err(|e| e.to_string())?
+            .add_project(path)?;
+        let _ = self.app.emit(PROJECTS_CHANGED_EVENT, serde_json::json!({ "project_id": project.id }));
+        Ok(project)
     }
 
     /// Logged like the app's own operations, and the window refreshes the project.

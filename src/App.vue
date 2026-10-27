@@ -7,8 +7,12 @@ import { useI18n } from './composables/useI18n'
 import { useProjectEvents } from './composables/useProjectEvents'
 import { useTheme } from './composables/useTheme'
 import { usePanelLayout } from './composables/usePanelLayout'
+import { useCloudMode } from './composables/useCloudMode'
+import { useCloudFiles } from './composables/useCloudFiles'
+import { useCloudImport } from './composables/useCloudImport'
 import ProjectPanel from './components/ProjectPanel.vue'
 import FileTree from './components/FileTree.vue'
+import CloudFileTree from './components/cloud/CloudFileTree.vue'
 import CodeViewer from './components/CodeViewer.vue'
 import PanelResizer from './components/PanelResizer.vue'
 import CollapsiblePanel from './components/CollapsiblePanel.vue'
@@ -28,6 +32,9 @@ import { isTauri } from './utils/env'
 
 const projectStore = useProjectStore()
 const fileStore = useFileStore()
+const { isCloud } = useCloudMode()
+const { selectedFile: cloudFile } = useCloudFiles()
+const { loadLocalLinks } = useCloudImport()
 const { t } = useI18n()
 const { notifyVersionContextChanged } = useProjectEvents()
 useTheme()
@@ -37,6 +44,7 @@ const diskWatch = useDiskWatch()
 const showSettings = ref(false)
 let unlistenOpenSettings: UnlistenFn | null = null
 let unlistenRepoChanged: UnlistenFn | null = null
+let unlistenProjectsChanged: UnlistenFn | null = null
 
 const {
   leftWidth,
@@ -62,7 +70,7 @@ const {
 } = usePanelLayout()
 
 const codePanelTitle = computed(() => {
-  const path = fileStore.selectedFilePath.value
+  const path = isCloud.value ? cloudFile.value?.path : fileStore.selectedFilePath.value
   if (path) {
     const parts = path.split('/')
     return parts[parts.length - 1] || t('code')
@@ -90,6 +98,11 @@ onMounted(async () => {
       notifyVersionContextChanged()
     }
   })
+  // Projects agents added (a folder, or a repository they imported).
+  unlistenProjectsChanged = await listen('projects-changed', async () => {
+    await projectStore.loadProjects()
+    void loadLocalLinks()
+  })
 })
 
 onUnmounted(() => {
@@ -97,6 +110,8 @@ onUnmounted(() => {
   unlistenOpenSettings = null
   unlistenRepoChanged?.()
   unlistenRepoChanged = null
+  unlistenProjectsChanged?.()
+  unlistenProjectsChanged = null
   updater.stopAutoCheck()
   diskWatch.stop()
 })
@@ -166,7 +181,9 @@ onUnmounted(() => {
         class="vt-panel-files panel-size-transition"
         :class="stacked ? '' : 'shrink-0 border-r border-border'"
       >
-        <FileTree />
+        <!-- The local tree stays alive behind the cloud one, so its open folders are kept. -->
+        <CloudFileTree v-if="isCloud" />
+        <FileTree v-show="!isCloud" />
       </CollapsiblePanel>
       <PanelResizer v-if="!stacked && !middleCollapsed" side="left" @resize="onMiddleResize" @reset="resetMiddleWidth" />
     </div>

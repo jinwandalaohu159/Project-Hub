@@ -10,8 +10,10 @@ import { errorText } from "../utils/errors";
 import { languageForPath, loadMonaco } from "../utils/monaco";
 import { defineEditorThemes } from "../utils/editorThemes";
 import { useCodeTheme } from "../composables/useCodeTheme";
+import { useCloudMode } from "../composables/useCloudMode";
+import { useCloudFiles } from "../composables/useCloudFiles";
 import Tooltip from "./Tooltip.vue";
-import { Lock, Pencil, Redo2, Save, Undo2 } from "lucide-vue-next";
+import { Cloud, Lock, Pencil, Redo2, Save, Undo2 } from "lucide-vue-next";
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
@@ -25,8 +27,16 @@ const isDirty = ref(false);
 const isReadOnly = ref(true);
 const saveState = ref<SaveState>("idle");
 const saveError = ref<string | null>(null);
+/** The local file the editor's local content belongs to. */
+let loadedLocalPath: string | null = null;
+// While a cloud file is shown, the local one waits here, unsaved edits included.
+let localModel: Monaco.editor.ITextModel | null = null;
+let localView: Monaco.editor.ICodeEditorViewState | null = null;
+let cloudLoadToken = 0;
 
 const { selectedFilePath } = useFileStore();
+const { isCloud } = useCloudMode();
+const { selectedFile: cloudFile, readForDisplay } = useCloudFiles();
 const { t } = useI18n();
 const { activeTheme } = useCodeTheme();
 const { workingTreeRefreshToken, notifyWorkingTreeChanged } = useProjectEvents();
@@ -52,6 +62,7 @@ async function loadFile(path: string) {
       const model = monaco.editor.createModel(content, lang);
       editor.setModel(model);
       editor.updateOptions({ readOnly: isReadOnly.value });
+      loadedLocalPath = path;
       lastSavedContent = content;
       isDirty.value = false;
       saveState.value = "idle";
@@ -69,6 +80,57 @@ async function loadFile(path: string) {
   }
 }
 
+/** Shows the cloud file selected in the file panel; cloud files are read only. */
+async function loadCloudFile() {
+  const entry = cloudFile.value;
+  const token = ++cloudLoadToken;
+  const shown = entry ? await readForDisplay(entry) : { text: "", language: "plaintext" };
+  const monaco = await ensureMonaco();
+  if (!editor || token !== cloudLoadToken || !isCloud.value) return;
+  editor.getModel()?.dispose();
+  editor.setModel(monaco.editor.createModel(shown.text, shown.language));
+  editor.updateOptions({ readOnly: true });
+}
+
+/** Into the cloud the local file is put aside as it is; back out, it returns (or the newly selected one opens). */
+async function onModeChange(cloud: boolean) {
+  if (!editor) return;
+  if (cloud) {
+    localModel = editor.getModel();
+    localView = editor.saveViewState();
+    editor.setModel(null);
+    await loadCloudFile();
+    return;
+  }
+  cloudLoadToken++;
+  const cloudModel = editor.getModel();
+  editor.setModel(localModel);
+  cloudModel?.dispose();
+  if (localView) editor.restoreViewState(localView);
+  localModel = null;
+  localView = null;
+  editor.updateOptions({ readOnly: isReadOnly.value });
+  if (selectedFilePath.value !== loadedLocalPath) {
+    if (selectedFilePath.value) await loadFile(selectedFilePath.value);
+    else clearLocal();
+  } else {
+    void followDisk();
+  }
+}
+
+async function clearLocal() {
+  if (editor) {
+    editor.getModel()?.dispose();
+    const monaco = await ensureMonaco();
+    editor.setModel(monaco.editor.createModel("", "plaintext"));
+  }
+  loadedLocalPath = null;
+  lastSavedContent = "";
+  isDirty.value = false;
+  saveState.value = "idle";
+  saveError.value = null;
+}
+
 async function readDisk(path: string): Promise<string | null> {
   const { readTextFile } = await import("@tauri-apps/plugin-fs");
   return readTextFile(path).catch(() => null);
@@ -80,7 +142,7 @@ async function readDisk(path: string): Promise<string | null> {
  */
 async function followDisk() {
   const path = selectedFilePath.value;
-  if (!editor || !path || isDirty.value) return;
+  if (!editor || !path || isDirty.value || isCloud.value) return;
   const content = await readDisk(path);
   if (content === null || content === lastSavedContent || path !== selectedFilePath.value || isDirty.value) return;
   const view = editor.saveViewState();
@@ -90,7 +152,7 @@ async function followDisk() {
 }
 
 async function saveFile() {
-  if (!editor || !selectedFilePath.value || isReadOnly.value) return;
+  if (!editor || !selectedFilePath.value || isReadOnly.value || isCloud.value) return;
   const path = selectedFilePath.value;
   const onDisk = await readDisk(path);
   if (onDisk !== null && onDisk !== lastSavedContent) {
@@ -163,21 +225,17 @@ function statusClass() {
 }
 
 watch(selectedFilePath, async (path) => {
-  if (path) {
-    await loadFile(path);
-  } else {
-    if (editor) {
-      editor.getModel()?.dispose();
-      const monaco = await ensureMonaco();
-      const model = monaco.editor.createModel("", "plaintext");
-      editor.setModel(model);
-    }
-    lastSavedContent = "";
-    isDirty.value = false;
-    saveState.value = "idle";
-    saveError.value = null;
-  }
+  // The local selection is caught up with when the cloud is left.
+  if (isCloud.value) return;
+  if (path) await loadFile(path);
+  else await clearLocal();
 });
+
+watch(cloudFile, () => {
+  if (isCloud.value) void loadCloudFile();
+});
+
+watch(isCloud, (cloud) => void onModeChange(cloud));
 
 watch(workingTreeRefreshToken, () => void followDisk());
 
@@ -224,22 +282,27 @@ onMounted(async () => {
     redoEdit();
   });
 
-  if (selectedFilePath.value) {
-    await loadFile(selectedFilePath.value);
-  }
+  if (isCloud.value) await loadCloudFile();
+  else if (selectedFilePath.value) await loadFile(selectedFilePath.value);
 });
 
 onBeforeUnmount(() => {
   disposed = true;
   if (saveStatusTimer) clearTimeout(saveStatusTimer);
   editor?.getModel()?.dispose();
+  localModel?.dispose();
   editor?.dispose();
 });
 </script>
 
 <template>
   <main class="h-full bg-canvas flex flex-col">
-    <div v-if="selectedFilePath" class="flex items-center justify-between px-3 py-2 border-b border-border bg-surface">
+    <div v-if="isCloud && cloudFile" class="flex items-center px-3 py-2 border-b border-border bg-surface">
+      <span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium text-muted bg-surface-raised">
+        <Cloud :size="13" />{{ t('cloudReadOnly') }}
+      </span>
+    </div>
+    <div v-else-if="!isCloud && selectedFilePath" class="flex items-center justify-between px-3 py-2 border-b border-border bg-surface">
       <div class="flex items-center gap-2 min-w-0">
         <span class="px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap" :class="statusClass()">
           {{ statusLabel() }}

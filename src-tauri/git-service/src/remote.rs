@@ -1,6 +1,8 @@
 //! Talking to the cloud repository: its address, signing in, fetching and uploading.
 
 use crate::{GitService, PUSH_REJECTED};
+use std::fs;
+use std::path::Path;
 
 /// The version (branch) the cloud keeps for `branch`, as this computer last fetched it.
 pub(crate) fn cloud_ref(branch: &str) -> String {
@@ -44,6 +46,24 @@ impl GitService {
             self.run_git(repo_path, &["remote", "add", name, url])?;
         }
         Ok(())
+    }
+
+    /// Copies the repository at `url`, with all its records, into the folder `target`, which must
+    /// not exist yet or be empty. A folder it created is removed again when the copy fails.
+    pub fn clone_into(&self, url: &str, target: &Path, token: Option<&str>) -> Result<(), String> {
+        let existed = target.exists();
+        if existed && fs::read_dir(target).map_or(true, |mut entries| entries.next().is_some()) {
+            return Err(format!("IMPORT_TARGET_EXISTS:{}", target.display()));
+        }
+        let parent = target.parent().ok_or_else(|| format!("PATH_NOT_FOUND:{}", target.display()))?;
+        fs::create_dir_all(parent).map_err(|e| format!("FILE_ERROR:{e}"))?;
+        let header = auth_header(token);
+        let target_arg = target.to_string_lossy();
+        let result = self.run_git_with_env(&parent.to_string_lossy(), &["clone", "--", url, &target_arg], &auth_envs(header.as_deref()));
+        if result.is_err() && !existed {
+            let _ = fs::remove_dir_all(target);
+        }
+        result.map(|_| ())
     }
 
     /// Brings this computer's copy of the cloud's current version up to date. Returns false when

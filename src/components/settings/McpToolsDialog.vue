@@ -4,11 +4,11 @@ import { ChevronLeft, ChevronRight } from "lucide-vue-next";
 import ModalShell from "../ModalShell.vue";
 import { useI18n } from "../../composables/useI18n";
 import { isReadOnly, useMcpTools } from "../../composables/useMcpTools";
-import { MCP_TOOL_DOCS } from "../../utils/mcpToolDocs";
+import { MCP_TOOL_DOCS, MCP_TOOL_GROUPS } from "../../utils/mcpToolDocs";
 import McpToolBadge from "./McpToolBadge.vue";
 import McpToolDetail from "./McpToolDetail.vue";
 
-/** The tools agents can use: a list, and each tool's details one click away. */
+/** The tools agents can use, grouped by what they work on, and each tool's details one click away. */
 const props = defineProps<{ open: boolean }>();
 const emit = defineEmits<{ close: [] }>();
 
@@ -26,6 +26,17 @@ watch(
   { immediate: true },
 );
 
+/** The backend's order within each group; a tool the docs don't know goes under "other". */
+const groups = computed(() => {
+  const known = MCP_TOOL_GROUPS.map((group) => ({
+    id: group.id as string,
+    title: t(group.title),
+    tools: tools.value.filter((tool) => MCP_TOOL_DOCS[tool.name]?.group === group.id),
+  }));
+  const other = tools.value.filter((tool) => !MCP_TOOL_DOCS[tool.name]);
+  return [...known, { id: "other", title: t("mcpGroupOther"), tools: other }].filter((group) => group.tools.length > 0);
+});
+
 function summaryOf(name: string, fallback: string) {
   const doc = MCP_TOOL_DOCS[name];
   return doc ? t(doc.summary) : fallback;
@@ -41,29 +52,42 @@ function summaryOf(name: string, fallback: string) {
         </button>
         <McpToolDetail :tool="opened" />
       </div>
-      <div v-else key="list" class="space-y-2">
-        <button
-          v-for="tool in tools"
-          :key="tool.name"
-          class="tool-row"
-          :aria-label="t('mcpToolOpen', { name: tool.name })"
-          @click="openedName = tool.name"
-        >
-          <div class="flex items-center justify-between gap-2">
-            <span class="tool-name">{{ tool.name }}</span>
-            <span class="flex items-center gap-1.5">
-              <McpToolBadge :read-only="isReadOnly(tool)" />
-              <ChevronRight :size="14" class="tool-chevron" />
-            </span>
+      <div v-else key="list" class="space-y-4">
+        <section v-for="group in groups" :key="group.id">
+          <h4 class="group-title">{{ group.title }}</h4>
+          <div class="space-y-2">
+            <button
+              v-for="tool in group.tools"
+              :key="tool.name"
+              class="tool-row"
+              :aria-label="t('mcpToolOpen', { name: tool.name })"
+              @click="openedName = tool.name"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <span class="tool-name">{{ tool.name }}</span>
+                <span class="flex items-center gap-1.5">
+                  <McpToolBadge :read-only="isReadOnly(tool)" />
+                  <ChevronRight :size="14" class="tool-chevron" />
+                </span>
+              </div>
+              <p class="mt-1 text-xs leading-5 text-muted">{{ summaryOf(tool.name, tool.description) }}</p>
+            </button>
           </div>
-          <p class="mt-1 text-xs leading-5 text-muted">{{ summaryOf(tool.name, tool.description) }}</p>
-        </button>
+        </section>
       </div>
     </Transition>
   </ModalShell>
 </template>
 
 <style scoped>
+.group-title {
+  margin-bottom: 6px;
+  color: var(--color-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+}
+
 .tool-row {
   display: block;
   width: 100%;

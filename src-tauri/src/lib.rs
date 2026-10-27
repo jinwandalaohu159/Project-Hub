@@ -1,4 +1,5 @@
 mod autostart;
+mod cloud_import;
 mod commands;
 mod github;
 mod github_login;
@@ -204,6 +205,16 @@ pub fn run() {
             commands::account::github_login_token,
             commands::account::github_logout,
             commands::account::github_list_repos,
+            commands::browse::cloud_saved_repos,
+            commands::browse::cloud_list_repos,
+            commands::browse::cloud_repo_overview,
+            commands::browse::cloud_records,
+            commands::browse::cloud_tree,
+            commands::browse::cloud_file,
+            commands::cloud_import::get_cloud_import_dir,
+            commands::cloud_import::set_cloud_import_dir,
+            commands::cloud_import::cloud_local_links,
+            commands::cloud_import::import_cloud_repo,
             commands::cloud::get_sync_state,
             commands::cloud::suggest_repo_name,
             commands::cloud::publish_to_github,

@@ -121,3 +121,34 @@ fn bundle_restores_into_a_repository_without_records() {
     // A repository that does have records is still never overwritten.
     assert!(svc().restore_bundle(target.path(), &bundle, &meta.head_branch, None).is_err());
 }
+
+#[test]
+fn clone_into_brings_the_records_and_stays_in_sync() {
+    let repo = TestRepo::new();
+    let remote = tempfile::TempDir::new().unwrap();
+    let remote_path = remote.path().to_str().unwrap();
+    Command::new("git").args(["init", "--bare"]).current_dir(remote_path).output().unwrap();
+    svc().set_remote_url(&repo.path, "origin", remote_path).unwrap();
+    svc().push(&repo.path, None, false).unwrap();
+
+    let place = tempfile::TempDir::new().unwrap();
+    let target = place.path().join("WorkSpace").join("Projects").join("copy");
+    svc().clone_into(remote_path, &target, None).unwrap();
+    let copy = target.to_str().unwrap();
+    assert!(target.join("README.md").exists());
+    let state = svc().sync_state(copy).unwrap();
+    assert_eq!((state.ahead, state.behind), (0, 0));
+
+    // A folder with something in it is never written into.
+    let error = svc().clone_into(remote_path, &target, None).unwrap_err();
+    assert!(error.starts_with("IMPORT_TARGET_EXISTS:"), "{error}");
+}
+
+#[test]
+fn a_failed_clone_leaves_no_folder_behind() {
+    let place = tempfile::TempDir::new().unwrap();
+    let target = place.path().join("missing-copy");
+    let nowhere = place.path().join("no-such-repository");
+    assert!(svc().clone_into(nowhere.to_str().unwrap(), &target, None).is_err());
+    assert!(!target.exists());
+}

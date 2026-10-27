@@ -11,6 +11,7 @@ mod tools;
 #[cfg(test)]
 mod test_support;
 
+use crate::settings::AppSettings;
 use git_service::Identity;
 use project_service::Project;
 
@@ -30,9 +31,13 @@ pub fn try_read_only_tool(host: &dyn McpHost, name: &str, args: &serde_json::Val
 pub trait McpHost: Send + Sync {
     fn projects(&self) -> Vec<Project>;
     fn identity(&self) -> Option<Identity>;
-    /// A tool changed `project`: saved a record (`save.create`), changed its hidden files
-    /// (`ignore.update`), uploaded or downloaded (`cloud.*`) or published a release (`release.*`).
-    /// `summary` says what, for the project's log.
+    /// The app's settings (GitHub account, import folder…).
+    fn settings(&self) -> AppSettings;
+    /// Adds the folder at `path` (already version-managed) to the project list.
+    fn add_project(&self, path: &str) -> Result<Project, String>;
+    /// A tool changed `project`: its records (`save.*`), versions (`version.*`), hidden files
+    /// (`ignore.update`), cloud copy (`cloud.*`) or releases (`release.*`). `summary` says what,
+    /// for the project's log.
     fn on_changed(&self, project: &Project, action: &str, summary: &str);
 }
 
@@ -47,6 +52,15 @@ impl McpHost for FileHost {
 
     fn identity(&self) -> Option<Identity> {
         crate::settings::load_settings().effective_identity()
+    }
+
+    fn settings(&self) -> AppSettings {
+        crate::settings::load_settings()
+    }
+
+    fn add_project(&self, path: &str) -> Result<Project, String> {
+        let storage = crate::settings::projects_storage_path();
+        project_service::ProjectService::new(&storage.to_string_lossy()).add_project(path)
     }
 
     fn on_changed(&self, project: &Project, action: &str, summary: &str) {

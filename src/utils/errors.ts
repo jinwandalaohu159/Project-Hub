@@ -8,6 +8,8 @@ const CODE_KEYS: Record<string, TranslationKey> = {
   GITHUB_LOGIN_DENIED: "errorLoginDenied",
   GITHUB_LOGIN_FAILED: "errorLoginFailed",
   GITHUB_UNAUTHORIZED: "errorAuthFailed",
+  CLOUD_REPO_NOT_FOUND: "errorCloudRepoNotFound",
+  IMPORT_TARGET_EXISTS: "errorImportTargetExists",
   PROJECT_FOLDER_MISSING: "errorProjectFolderMissing",
   UPDATE_UNTRUSTED: "errorUpdateUntrusted",
   UPDATE_DOWNLOAD_FAILED: "errorUpdateDownloadFailed",
