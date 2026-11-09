@@ -1,6 +1,6 @@
-//! The projects Project Hub manages: adding a folder as one, and renaming one's folder.
+//! The projects Project Hub manages: adding a folder as one, starting a new one, and renaming one's folder.
 
-use super::{pretty, read_only, resolve_project, str_arg, writes};
+use super::{bool_arg, pretty, read_only, resolve_project, str_arg, writes};
 use crate::mcp::McpHost;
 use git_service::GitService;
 use project_service::same_path;
@@ -28,6 +28,21 @@ pub(super) fn definitions(project: &Value) -> Vec<Value> {
             "annotations": writes("Add project", false, true, false)
         }),
         json!({
+            "name": "create_project",
+            "description": "Start a new project: make a folder and add it as a project with version management switched on, starting with a README unless told not to. Never uses a folder that already exists.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "Name of the new folder, without a path." },
+                    "location": { "type": "string", "description": "Folder to make it in (default: the import folder from Project Hub's settings, see list_repos)." },
+                    "description": { "type": "string", "description": "One line about the project, written into its README." },
+                    "readme": { "type": "boolean", "description": "Start it with a README saved as a record (default true)." }
+                },
+                "required": ["name"]
+            },
+            "annotations": writes("Create project", false, false, false)
+        }),
+        json!({
             "name": "rename_project",
             "description": "Rename a project's folder on disk. Its records, versions and GitHub link stay; use the new path afterwards. Ask the user first: terminals and editors open in the old folder need to reopen it.",
             "inputSchema": {
@@ -47,6 +62,7 @@ pub(super) fn call(host: &dyn McpHost, name: &str, args: &Value) -> Option<Resul
     Some(match name {
         "list_projects" => list_projects(host),
         "add_project" => add_project(host, args),
+        "create_project" => create_project(host, args),
         "rename_project" => rename_project(host, args),
         _ => return None,
     })
@@ -84,6 +100,20 @@ fn add_project(host: &dyn McpHost, args: &Value) -> Result<String, String> {
     }))
 }
 
+fn create_project(host: &dyn McpHost, args: &Value) -> Result<String, String> {
+    let location = match str_arg(args, "location") {
+        "" => crate::cloud_import::import_dir(&host.settings()).path,
+        location => location.to_string(),
+    };
+    let readme = bool_arg(args, "readme", true).then_some(str_arg(args, "description"));
+    let git = GitService::with_identity(host.identity());
+    let folder = crate::new_project::start(&git, Path::new(&location), str_arg(args, "name"), readme)?;
+    let path = folder.to_string_lossy().into_owned();
+    let project = host.add_project(&path).inspect_err(|_| crate::new_project::discard(&folder))?;
+    host.on_changed(&project, "project.create", &path);
+    pretty(json!({ "project": project.name, "path": project.path, "next": "Use this path as project with the other tools." }))
+}
+
 fn rename_project(host: &dyn McpHost, args: &Value) -> Result<String, String> {
     let project = resolve_project(host, str_arg(args, "project"))?;
     let renamed = host.rename_project(&project.id, str_arg(args, "name"))?;
@@ -112,6 +142,19 @@ mod tests {
         assert!(text(&again).contains("Already a project"));
         let listed = call(&host, "list_projects", json!({}));
         assert_eq!(text(&listed).matches("\"path\"").count(), 2);
+    }
+
+    #[test]
+    fn a_new_project_gets_a_folder_of_its_own() {
+        let (host, _dir) = host_with_repo();
+        let root = tempfile::TempDir::new().unwrap();
+        let location = root.path().to_string_lossy().to_string();
+        let created = call(&host, "create_project", json!({ "name": "fresh", "location": location }));
+        assert_eq!(created["result"]["isError"], false, "{created}");
+        assert!(root.path().join("fresh").join(".git").is_dir());
+        let again = call(&host, "create_project", json!({ "name": "fresh", "location": location }));
+        assert_eq!(again["result"]["isError"], true);
+        assert!(text(&again).contains("already exists"));
     }
 
     #[test]

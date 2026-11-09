@@ -1,7 +1,7 @@
-//! The signed-in account's repositories for the cloud view: reading them, and renaming one.
+//! The signed-in account's repositories for the cloud view: reading them, and creating or renaming one.
 //!
 //! - `graphql`: GitHub's GraphQL API and the answer shapes every query shares
-//! - `repos`: the account's repositories, and renaming one
+//! - `repos`: the account's repositories, and creating or renaming one
 //! - `history`: one repository's versions (branches) and records (commits)
 //! - `files`: a record's files and their contents
 //! - `saved`: the repository list kept on disk, shown while the fresh one loads
@@ -18,8 +18,11 @@ mod saved;
 
 pub use files::{file, path_at, tree, CloudFile, CloudPath, CloudTree};
 pub use history::{records, repo_overview, CommitPage, RepoOverview};
-pub use repos::{list_repos, rename_repo, CloudRepo};
-pub use saved::{forget as forget_saved_repos, load as saved_repos, renamed as saved_repo_renamed, save as save_repos};
+pub use repos::{create_repo, list_repos, rename_repo, CloudRepo};
+pub use saved::{
+    created as saved_repo_created, forget as forget_saved_repos, load as saved_repos, renamed as saved_repo_renamed,
+    save as save_repos,
+};
 
 use super::api_error;
 use std::time::Duration;

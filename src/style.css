@@ -412,6 +412,27 @@ body.ph-resizing * {
   opacity: 0.6;
 }
 
+.field.invalid {
+  border-color: var(--color-error);
+}
+
+/* A path or address spelled out in full before something is made there. */
+.path-preview {
+  border: 1px dashed var(--color-border);
+  border-radius: 8px;
+  background: var(--color-canvas);
+  padding: 7px 10px;
+  color: var(--color-muted);
+  font-family: "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
+  font-size: 12px;
+  line-height: 18px;
+  word-break: break-all;
+}
+
+.path-preview.empty {
+  opacity: 0.6;
+}
+
 .status-chip {
   flex: none;
   border-radius: 4px;

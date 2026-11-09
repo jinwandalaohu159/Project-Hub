@@ -1,6 +1,7 @@
-//! Renaming a folder in place, the same way on every system: names no system accepts are refused,
-//! a change of letter case only goes through, and on Windows a folder another program briefly holds
-//! (an indexer, a virus scan) gets a few more tries before it counts as busy.
+//! Project folders, the same way on every system: names no system accepts are refused, a new folder
+//! never takes over an existing one, and renaming in place lets a change of letter case only go
+//! through and gives a folder another program briefly holds on Windows (an indexer, a virus scan) a
+//! few more tries before it counts as busy.
 
 use std::fs;
 use std::io;
@@ -17,6 +18,24 @@ pub fn check_folder_name(name: &str) -> Result<&str, String> {
         return Err("NAME_INVALID_CHARS".to_string());
     }
     Ok(name)
+}
+
+/// Makes the empty folder `parent/name` (and `parent` when it is not there yet) and returns its path.
+pub fn create_folder(parent: &Path, name: &str) -> Result<PathBuf, String> {
+    let target = parent.join(check_folder_name(name)?);
+    if target.exists() {
+        return Err(format!("FOLDER_EXISTS:{}", target.display()));
+    }
+    fs::create_dir_all(&target).map_err(|error| format!("FILE_ERROR:{error}"))?;
+    Ok(target)
+}
+
+/// Writes a README into the new project `dir`: its name as the heading, then `description`.
+pub fn write_readme(dir: &Path, description: &str) -> Result<(), String> {
+    let name = dir.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let description = description.trim();
+    let text = if description.is_empty() { format!("# {name}\n") } else { format!("# {name}\n\n{description}\n") };
+    fs::write(dir.join("README.md"), text).map_err(|error| format!("FILE_ERROR:{error}"))
 }
 
 /// Gives `dir` the name `name` in the same parent folder and returns its new path.
@@ -90,6 +109,20 @@ mod tests {
         for name in ["a/b", "a\\b", "a:b", "..", "a?"] {
             assert_eq!(check_folder_name(name).unwrap_err(), "NAME_INVALID_CHARS", "{name}");
         }
+    }
+
+    #[test]
+    fn a_new_folder_never_takes_over_an_existing_one() {
+        let root = tempfile::TempDir::new().unwrap();
+        let parent = root.path().join("WorkSpace").join("Projects");
+        let created = create_folder(&parent, " site ").unwrap();
+        assert_eq!(created, parent.join("site"));
+        assert!(created.is_dir());
+        assert!(create_folder(&parent, "site").unwrap_err().starts_with("FOLDER_EXISTS"));
+        assert_eq!(create_folder(&parent, "a/b").unwrap_err(), "NAME_INVALID_CHARS");
+
+        write_readme(&created, "  A small site.  ").unwrap();
+        assert_eq!(fs::read_to_string(created.join("README.md")).unwrap(), "# site\n\nA small site.\n");
     }
 
     #[test]

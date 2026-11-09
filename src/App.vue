@@ -24,9 +24,10 @@ import GithubLoginDialog from './components/GithubLoginDialog.vue'
 import UpdateBanner from './components/UpdateBanner.vue'
 import UpdateDialog from './components/UpdateDialog.vue'
 import TitleBar from './components/TitleBar.vue'
+import AddProjectButton from './components/new-project/AddProjectButton.vue'
 import { useUpdater } from './composables/useUpdater'
 import { useDiskWatch } from './composables/useDiskWatch'
-import { Plus, Columns2, Rows2 } from 'lucide-vue-next'
+import { Columns2, Rows2 } from 'lucide-vue-next'
 import Tooltip from './components/Tooltip.vue'
 import { isTauri } from './utils/env'
 
@@ -154,14 +155,7 @@ onUnmounted(() => {
               <Columns2 v-else :size="17" />
             </button>
           </Tooltip>
-          <Tooltip :text="t('addProject')">
-            <button
-              @click.stop="projectStore.addProject"
-              :class="toolbarButtonClass"
-            >
-              <Plus :size="17" />
-            </button>
-          </Tooltip>
+          <AddProjectButton :button-class="toolbarButtonClass" />
         </template>
         <ProjectPanel />
       </CollapsiblePanel>

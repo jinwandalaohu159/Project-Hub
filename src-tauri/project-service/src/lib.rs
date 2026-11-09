@@ -4,9 +4,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
-mod rename;
+mod folders;
 
-pub use rename::{check_folder_name, rename_folder};
+pub use folders::{check_folder_name, create_folder, rename_folder, write_readme};
 
 /// Written inside `.git` so a project can be recognised after its folder is renamed or moved.
 const PROJECT_MARKER_FILE: &str = "project-hub-id";
@@ -153,7 +153,7 @@ impl ProjectService {
             return Err(format!("PATH_NOT_FOUND:{}", project.path));
         }
         let old_dir = PathBuf::from(&project.path);
-        let new_dir = rename::rename_folder(&old_dir, name)?;
+        let new_dir = folders::rename_folder(&old_dir, name)?;
         let new_path = new_dir.to_string_lossy().into_owned();
         let index = self.projects.iter().position(|p| p.id == id).expect("listed above");
         self.projects[index].path = new_path.clone();

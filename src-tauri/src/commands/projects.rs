@@ -47,6 +47,34 @@ pub(crate) async fn add_project(app: tauri::AppHandle, path: String) -> Result<A
     log_outcome("project.add", &detail, result)
 }
 
+/// Starts the project `parent/name` (see crate::new_project) and adds it to the list. `readme`:
+/// start it with a README holding `description`.
+#[tauri::command]
+pub(crate) async fn create_project(
+    app: tauri::AppHandle,
+    parent: String,
+    name: String,
+    description: String,
+    readme: bool,
+) -> Result<AddedProject, String> {
+    let detail = format!("{parent} / {name}");
+    let result = async {
+        let identity = identity_of(&app.state::<AppState>());
+        let folder = run_git_as(identity, move |svc| {
+            crate::new_project::start(&svc, std::path::Path::new(parent.trim()), &name, readme.then_some(description.as_str()))
+        })
+        .await?;
+        let path = folder.to_string_lossy().into_owned();
+        let added = add_project(app, path).await;
+        if added.is_err() {
+            crate::new_project::discard(&folder);
+        }
+        added
+    }
+    .await;
+    log_outcome("project.create", &detail, result)
+}
+
 /// Sets up a listed project that has no repository or no record yet (copied without `.git`,
 /// interrupted setup, `git init` elsewhere).
 #[tauri::command]

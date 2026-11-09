@@ -94,17 +94,10 @@ pub fn fetch_user(token: &str) -> Result<GithubAccount, String> {
         .map_err(|e| e.to_string())
 }
 
+/// An empty repository to upload a project into (see browse::create_repo).
 pub fn create_repo(token: &str, name: &str, description: &str, private: bool) -> Result<RepoInfo, String> {
-    request("POST", "/user/repos", token)
-        .send_json(serde_json::json!({
-            "name": name,
-            "description": description,
-            "private": private,
-            "auto_init": false,
-        }))
-        .map_err(api_error)?
-        .into_json::<RepoInfo>()
-        .map_err(|e| e.to_string())
+    let repo = browse::create_repo(token, name, description, private, false)?;
+    Ok(RepoInfo { clone_url: format!("{}.git", repo.html_url), full_name: repo.full_name, html_url: repo.html_url, private: repo.private })
 }
 
 pub fn list_repos(token: &str) -> Result<Vec<RepoInfo>, String> {

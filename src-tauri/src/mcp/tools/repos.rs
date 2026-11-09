@@ -1,6 +1,6 @@
 //! The signed-in GitHub account's repositories, as the app's cloud view shows them: listing them,
 //! reading a version's records and files without downloading anything, importing one to this
-//! computer as a local project, and renaming one.
+//! computer as a local project, and creating or renaming one.
 
 use super::{bool_arg, count_arg, pretty, read_only_online, short_id, str_arg, writes};
 use crate::cloud_import;
@@ -91,6 +91,21 @@ pub(super) fn definitions(_project: &Value) -> Vec<Value> {
             "annotations": writes("Import repository", false, true, true)
         }),
         json!({
+            "name": "create_repo",
+            "description": "Create a GitHub repository for the account signed in to Project Hub. Ask the user whether it should be private. To put a local project in it, use upload_project with new_repo instead.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "Name: letters, digits, '.', '-' and '_'." },
+                    "private": { "type": "boolean", "description": "Only the account (and people it invites) can see it (default true)." },
+                    "description": { "type": "string", "description": "One line about the repository." },
+                    "readme": { "type": "boolean", "description": "Start it with a README, so it can be browsed and imported at once (default true)." }
+                },
+                "required": ["name"]
+            },
+            "annotations": writes("Create repository", false, false, true)
+        }),
+        json!({
             "name": "rename_repo",
             "description": "Rename a GitHub repository. Its records, versions, files and settings stay, GitHub forwards the old address, and its local projects are pointed at the new one. Ask the user first.",
             "inputSchema": {
@@ -113,6 +128,7 @@ pub(super) fn call(host: &dyn McpHost, name: &str, args: &Value) -> Option<Resul
         "list_repo_files" => list_repo_files(host, args),
         "read_repo_file" => read_repo_file(host, args),
         "import_repo" => import_repo(host, args),
+        "create_repo" => create_repo(args),
         "rename_repo" => rename_repo(host, args),
         _ => return None,
     })
@@ -313,6 +329,17 @@ fn import_repo(host: &dyn McpHost, args: &Value) -> Result<String, String> {
         "path": project.path,
         "next": "Use the other tools with this path as project.",
     }))
+}
+
+fn create_repo(args: &Value) -> Result<String, String> {
+    let repo = browse::create_repo(
+        &token()?,
+        str_arg(args, "name"),
+        str_arg(args, "description"),
+        bool_arg(args, "private", true),
+        bool_arg(args, "readme", true),
+    )?;
+    pretty(json!({ "repo": repo.full_name, "private": repo.private, "address": repo.html_url }))
 }
 
 fn rename_repo(host: &dyn McpHost, args: &Value) -> Result<String, String> {

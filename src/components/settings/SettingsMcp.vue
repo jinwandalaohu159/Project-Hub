@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { ChevronDown, ListChecks, Loader2 } from "lucide-vue-next";
+import { Check, ChevronDown, ListChecks, Loader2, Zap } from "lucide-vue-next";
 import CodeSnippet from "./CodeSnippet.vue";
 import McpToolsDialog from "./McpToolsDialog.vue";
 import HelpTip from "./HelpTip.vue";
 import { useMcpTools } from "../../composables/useMcpTools";
+import { useClaudeCode } from "../../composables/useClaudeCode";
 import { useToast } from "../../composables/useToast";
 import { useI18n } from "../../composables/useI18n";
 import { errorText } from "../../utils/errors";
@@ -21,6 +22,7 @@ const port = ref(47821);
 const busy = ref(false);
 const showTools = ref(false);
 const { tools, load: loadTools } = useMcpTools();
+const claude = useClaudeCode();
 /** The connection snippets are long and only needed while setting up an agent. */
 const showSnippets = usePersistentRef("mcp-snippets-open", false);
 
@@ -33,6 +35,7 @@ async function load() {
 onMounted(() => {
   load().catch(() => undefined);
   loadTools();
+  void claude.refresh();
 });
 
 async function apply(enabled: boolean) {
@@ -42,6 +45,8 @@ async function apply(enabled: boolean) {
     status.value = await invoke<McpStatus>("set_mcp_config", { enabled, port: Math.round(Number(port.value) || 0) });
     port.value = status.value.port;
     if (status.value.error) toast.error(status.value.error);
+    // Claude Code may still point at the old port.
+    void claude.refresh();
   } catch (error) {
     toast.error(errorText(error, t));
   } finally {
@@ -115,7 +120,24 @@ const statusLabel = computed(() => {
         </button>
         <Transition name="rise">
           <div v-if="showSnippets" class="space-y-3">
-            <CodeSnippet :label="t('mcpClaudeGlobal')" :hint="t('mcpClaudeGlobalHint')" :text="claudeGlobalCommand" />
+            <CodeSnippet :label="t('mcpClaudeGlobal')" :hint="t('mcpClaudeGlobalHint')" :text="claudeGlobalCommand">
+              <template #actions>
+                <span v-if="claude.status.value?.connected && !claude.connecting.value" class="claude-connected">
+                  <Check :size="11" />{{ t('mcpClaudeConnected') }}
+                </span>
+                <button
+                  class="claude-connect"
+                  :class="{ primary: !claude.status.value?.connected }"
+                  :disabled="claude.connecting.value || !claude.status.value?.cli"
+                  :title="claude.status.value && !claude.status.value.cli ? t('mcpClaudeNotFound') : t('mcpClaudeConnectHint')"
+                  @click="claude.connect()"
+                >
+                  <Loader2 v-if="claude.connecting.value" :size="11" class="spin" /><Zap v-else :size="11" />
+                  {{ claude.status.value?.connected ? t('mcpClaudeReconnect') : t('mcpClaudeConnect') }}
+                </button>
+              </template>
+            </CodeSnippet>
+            <p v-if="claude.status.value && !claude.status.value.cli" class="text-[11px] leading-4 text-muted">{{ t('mcpClaudeNotFound') }}</p>
             <CodeSnippet :label="t('mcpClaudeLocal')" :hint="t('mcpClaudeLocalHint')" :text="claudeLocalCommand" />
             <CodeSnippet :label="t('mcpOtherAgents')" :hint="t('mcpOtherAgentsHint')" :text="stdioConfig" />
           </div>
@@ -177,6 +199,47 @@ const statusLabel = computed(() => {
 
 .mcp-dot.bad {
   background: var(--color-error);
+}
+
+.claude-connected {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--color-success);
+  font-size: 11px;
+}
+
+.claude-connect {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  border: 1px solid var(--color-border);
+  border-radius: 5px;
+  padding: 0 7px;
+  color: var(--color-muted);
+  font-size: 11px;
+  font-weight: 600;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+
+.claude-connect.primary {
+  border-color: transparent;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.claude-connect:hover:not(:disabled) {
+  color: var(--color-ink);
+}
+
+.claude-connect.primary:hover:not(:disabled) {
+  background: var(--color-primary-hover);
+  color: var(--color-on-primary);
+}
+
+.claude-connect:disabled {
+  opacity: 0.5;
 }
 
 .mcp-toggle {

@@ -58,6 +58,19 @@ export const MCP_TOOL_DOCS: Record<string, McpToolDoc> = {
     sampleResult: () =>
       json({ added: true, project: "new-app", path: "D:/Projects/new-app", versioning_switched_on: true, first_record_saved: true }),
   },
+  create_project: {
+    group: "projects",
+    summary: "mcpToolCreateProject",
+    returns: "mcpReturnsCreateProject",
+    params: {
+      name: "mcpParamNewFolderName",
+      location: "mcpParamProjectLocation",
+      description: "mcpParamProjectDescription",
+      readme: "mcpParamProjectReadme",
+    },
+    example: () => ({ name: "my-new-app", description: "A small web app." }),
+    sampleResult: () => json({ project: "my-new-app", path: "D:/WorkSpace/Projects/my-new-app", next: "Use this path as project with the other tools." }),
+  },
   rename_project: {
     group: "projects",
     summary: "mcpToolRenameProject",
@@ -212,6 +225,14 @@ export const MCP_TOOL_DOCS: Record<string, McpToolDoc> = {
     example: ({ repo }) => ({ repo }),
     sampleResult: () =>
       json({ imported: true, project: "my-app", path: "D:/WorkSpace/Projects/my-app", next: "Use the other tools with this path as project." }),
+  },
+  create_repo: {
+    group: "repos",
+    summary: "mcpToolCreateRepo",
+    returns: "mcpReturnsCreateRepo",
+    params: { name: "mcpParamNewRepoName", private: "mcpParamPrivate", description: "mcpParamRepoDescription", readme: "mcpParamReadme" },
+    example: () => ({ name: "my-new-app", private: true }),
+    sampleResult: () => json({ repo: "me/my-new-app", private: true, address: "https://github.com/me/my-new-app" }),
   },
   rename_repo: {
     group: "repos",

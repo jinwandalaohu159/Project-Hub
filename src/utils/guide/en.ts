@@ -38,7 +38,7 @@ const guide: Guide = {
         {
           type: "steps",
           items: [
-            "**Add a project**: click **+** at the top of the Projects panel and pick a folder. Folders without version management get it switched on automatically.",
+            "**Add a project**: click **+** at the top of the Projects panel. **Add existing folder…** picks a folder you have (version management is switched on if it is not yet); **New project…** starts an empty project here (pick the location, type the name, and the full path shows below), or a new GitHub repository, private or public.",
             "**Look at the changes**: in a newly added project, the existing files appear under **Unsaved changes**. From then on, edits you make in any editor show up there as they happen.",
             "**Save a version**: click **Save version…**, write a title (say, \"Home page layout done\"), add details if you like, and click **Save** (or press `Ctrl+Enter`).",
           ],
@@ -248,7 +248,7 @@ const guide: Guide = {
           type: "steps",
           items: [
             "Open **Settings → Agent integration (MCP)** and check that it says **Running**.",
-            "Under **Connection setup**, copy the **Claude Code · every folder (recommended)** command and run it once in a terminal. For other agents (Cursor, Claude Desktop) copy their configuration instead.",
+            "Open **Connection setup** and click **Connect** on **Claude Code · every folder (recommended)**: Project Hub sets it up for you, no terminal needed. For other agents (Cursor, Claude Desktop) copy their configuration instead.",
             "Restart the agent and ask: \"Look at what I changed and save a version.\"",
           ],
         },

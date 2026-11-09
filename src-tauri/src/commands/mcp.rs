@@ -191,6 +191,28 @@ pub(crate) async fn set_mcp_config(app: tauri::AppHandle, enabled: bool, port: u
     .map_err(|e| e.to_string())?
 }
 
+fn current_endpoint(state: &AppState) -> String {
+    let port = state.settings.lock().map(|s| s.mcp_port).unwrap_or(settings::DEFAULT_MCP_PORT);
+    mcp::endpoint(port)
+}
+
+/// Whether Claude Code is installed and already set up for this server.
+#[tauri::command]
+pub(crate) async fn get_claude_code_status(state: tauri::State<'_, AppState>) -> Result<crate::claude_code::ClaudeCodeStatus, String> {
+    let url = current_endpoint(&state);
+    tauri::async_runtime::spawn_blocking(move || crate::claude_code::status(&url)).await.map_err(|e| e.to_string())
+}
+
+/// Sets Claude Code up for this server in every folder (user scope), as the command shown below it would.
+#[tauri::command]
+pub(crate) async fn connect_claude_code(state: tauri::State<'_, AppState>) -> Result<crate::claude_code::ClaudeCodeStatus, String> {
+    let url = current_endpoint(&state);
+    let result = tauri::async_runtime::spawn_blocking(move || crate::claude_code::connect(&url))
+        .await
+        .map_err(|e| e.to_string())?;
+    crate::logs::log_outcome("mcp.claude_code", "user scope", result)
+}
+
 /// The tools agents see, as `tools/list` returns them (names, parameters, read-only or not).
 #[tauri::command]
 pub(crate) fn get_mcp_tools() -> serde_json::Value {

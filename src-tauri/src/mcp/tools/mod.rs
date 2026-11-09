@@ -73,6 +73,7 @@ fn agent_error(error: String) -> String {
         "PATH_NOT_FOUND" => format!("Not found: {detail}"),
         "NOT_A_FOLDER" => format!("Not a folder: {detail}"),
         "NAME_EMPTY" => "The name is empty.".to_string(),
+        "FOLDER_EXISTS" => format!("{detail} already exists; ask the user for another name."),
         "NAME_TAKEN" => format!("There already is a file or folder named {detail} there; ask the user for another name."),
         "FOLDER_BUSY" => "Windows will not rename the folder while a program has it open (a terminal inside it, an open file). Ask the user to close those, then try again.".to_string(),
         "REPO_NAME_INVALID" => "A repository name may only have letters, digits, '.', '-' and '_'.".to_string(),

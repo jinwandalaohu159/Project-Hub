@@ -6,10 +6,8 @@ import { useI18n } from "./useI18n";
 import { useToast } from "./useToast";
 import { errorText } from "../utils/errors";
 import { noteRename } from "../utils/cloudRenames";
+import { repoNameProblem } from "../utils/names";
 import type { CloudRepo } from "../types";
-
-/** GitHub accepts these as they are; anything else it would quietly turn into "-". */
-const REPO_NAME = /^[A-Za-z0-9._-]{1,100}$/;
 
 /** The name shown while GitHub renames, by the repository's old `owner/name`. */
 const pendingNames = reactive(new Map<string, string>());
@@ -31,7 +29,7 @@ export function useCloudRename() {
 
   async function renameRepo(repo: CloudRepo, name: string) {
     if (name === repo.name) return;
-    if (!REPO_NAME.test(name) || name === "." || name === "..") {
+    if (repoNameProblem(name)) {
       toast.error(t("cloudRenameFailed"), { detail: t("errorRepoNameInvalid") });
       return;
     }

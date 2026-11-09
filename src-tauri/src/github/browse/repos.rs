@@ -1,5 +1,5 @@
 //! The account's repositories: its own, those it works on, and its organizations', most recently
-//! changed first; and renaming one.
+//! changed first; and creating or renaming one.
 
 use super::graphql::{self, Connection, Login, Named};
 use serde::{Deserialize, Serialize};
@@ -143,6 +143,27 @@ pub fn check_repo_name(name: &str) -> Result<&str, String> {
         return Err("REPO_NAME_INVALID".to_string());
     }
     Ok(name)
+}
+
+/// Creates a repository for the signed-in account. `readme`: GitHub starts it with a README, so it
+/// has a first record and can be browsed and imported at once.
+pub fn create_repo(token: &str, name: &str, description: &str, private: bool, readme: bool) -> Result<CloudRepo, String> {
+    let name = check_repo_name(name)?;
+    let repo: RestRepo = super::send(|| {
+        crate::github::request("POST", "/user/repos", token).send_json(json!({
+            "name": name,
+            "description": description.trim(),
+            "private": private,
+            "auto_init": readme,
+        }))
+    })
+    .map_err(|error| match error.split_once(' ').map(|(code, _)| code) {
+        Some("GITHUB_API_ERROR:422") => format!("REPO_NAME_TAKEN:{name}"),
+        _ => error,
+    })?
+    .into_json()
+    .map_err(|e| e.to_string())?;
+    Ok(repo.into())
 }
 
 /// Renames `owner/name` on GitHub. Its records, versions, files and settings stay; GitHub sends

@@ -31,6 +31,14 @@ pub fn save(login: &str, repos: &[CloudRepo]) {
     }
 }
 
+/// Puts a repository just created first, as the fresh list would.
+pub fn created(login: &str, repo: &CloudRepo) {
+    let mut repos = load(login).unwrap_or_default();
+    repos.retain(|saved| saved.id != repo.id);
+    repos.insert(0, repo.clone());
+    save(login, &repos);
+}
+
 /// Puts the renamed repository in place of `old_full_name`, so the list opens with the new name.
 pub fn renamed(login: &str, old_full_name: &str, repo: &CloudRepo) {
     if let Some(mut repos) = load(login) {

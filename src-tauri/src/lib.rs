@@ -1,10 +1,12 @@
 mod autostart;
+mod claude_code;
 mod cloud_import;
 mod commands;
 mod github;
 mod github_login;
 mod logs;
 mod mcp;
+mod new_project;
 mod openers;
 mod release;
 mod settings;
@@ -153,11 +155,14 @@ pub fn run() {
             commands::projects::auto_relocate_projects,
             commands::projects::relocate_project,
             commands::projects::rename_project,
+            commands::projects::create_project,
             commands::preferences::get_app_settings,
             commands::preferences::update_author,
             commands::mcp::get_mcp_status,
             commands::mcp::set_mcp_config,
             commands::mcp::get_mcp_tools,
+            commands::mcp::get_claude_code_status,
+            commands::mcp::connect_claude_code,
             commands::mcp::try_mcp_tool,
             commands::watch::watch_worktree,
             commands::watch::unwatch_worktree,
@@ -213,6 +218,7 @@ pub fn run() {
             commands::browse::cloud_tree,
             commands::browse::cloud_file,
             commands::browse::cloud_rename_repo,
+            commands::browse::cloud_create_repo,
             commands::cloud_import::get_cloud_import_dir,
             commands::cloud_import::set_cloud_import_dir,
             commands::cloud_import::cloud_local_links,

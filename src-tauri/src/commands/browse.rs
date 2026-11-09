@@ -55,6 +55,28 @@ pub(crate) async fn cloud_file(owner: String, name: String, sha: String) -> Resu
     blocking(move || browse::file(&require_token()?, &owner, &name, &sha)).await
 }
 
+/// Creates a repository for the signed-in account; it joins the list kept on disk at once.
+#[tauri::command]
+pub(crate) async fn cloud_create_repo(
+    state: tauri::State<'_, AppState>,
+    name: String,
+    description: String,
+    private: bool,
+    readme: bool,
+) -> Result<CloudRepo, String> {
+    let login = signed_in_login(&state);
+    let detail = name.clone();
+    let result = blocking(move || {
+        let repo = browse::create_repo(&require_token()?, &name, &description, private, readme)?;
+        if let Some(login) = login {
+            browse::saved_repo_created(&login, &repo);
+        }
+        Ok(repo)
+    })
+    .await;
+    log_outcome("cloud.create", &detail, result)
+}
+
 #[derive(Serialize)]
 pub(crate) struct RenamedRepo {
     repo: CloudRepo,

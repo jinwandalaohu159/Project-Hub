@@ -37,9 +37,12 @@ onBeforeUnmount(() => clearTimeout(resetTimer));
   <div class="snippet">
     <div class="snippet-head">
       <span class="min-w-0 truncate">{{ label }}</span>
-      <button class="snippet-copy" :title="t('mcpToolCopy')" @click="copy">
-        <Check v-if="copied" :size="12" /><Copy v-else :size="12" />
-      </button>
+      <span class="flex shrink-0 items-center gap-1">
+        <slot name="actions" />
+        <button class="snippet-copy" :title="t('mcpToolCopy')" @click="copy">
+          <Check v-if="copied" :size="12" /><Copy v-else :size="12" />
+        </button>
+      </span>
     </div>
     <p v-if="hint" class="snippet-hint">{{ hint }}</p>
     <code :style="maxHeight ? { maxHeight, overflowY: 'auto' } : undefined">{{ text }}</code>
