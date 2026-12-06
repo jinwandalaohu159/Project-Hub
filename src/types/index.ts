@@ -67,6 +67,13 @@ export interface RestoreOutcome {
   draft_saved: boolean;
 }
 
+export interface SaveOutcome {
+  /** A record was made; false when none of the picked changes was left to save. */
+  recorded: boolean;
+  /** Picked paths that had no unsaved change. */
+  unmatched: string[];
+}
+
 export interface RepoState {
   branch: string;
   head: string;

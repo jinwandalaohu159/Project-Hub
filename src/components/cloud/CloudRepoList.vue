@@ -10,6 +10,7 @@ import { useCloudView } from "../../composables/useCloudView";
 import { useCloudRename } from "../../composables/useCloudRename";
 import { useAccount } from "../../composables/useAccount";
 import { useI18n } from "../../composables/useI18n";
+import { useUsageRanking } from "../../composables/useUsageRanking";
 import { usePersistentRef, clamp } from "../../composables/usePersistentRef";
 import { formatRelativeTime } from "../../utils/time";
 import type { CloudRepo } from "../../types";
@@ -24,6 +25,7 @@ const { account, requestLogin } = useAccount();
 const { repos, reposLoading, reposError, selectedRepo, loadRepos, selectRepo } = useCloudRepos();
 const { prefetch, loadView } = useCloudView();
 const { renameRepo, shownName } = useCloudRename();
+const usage = useUsageRanking("cloud-repos");
 
 const query = ref("");
 const listRef = ref<HTMLElement | null>(null);
@@ -31,16 +33,23 @@ const listHeight = usePersistentRef("cloud-repo-list-height", DEFAULT_LIST_HEIGH
 const refreshSpins = ref(0);
 let prefetchTimer: ReturnType<typeof setTimeout> | null = null;
 
+/** The open repository first, then the most used. */
 const shownRepos = computed(() => {
   const needle = query.value.trim().toLowerCase();
   const selected = selectedRepo.value?.full_name;
-  return repos.value
-    .filter(
-      (repo) =>
-        !needle || repo.full_name.toLowerCase().includes(needle) || (repo.description ?? "").toLowerCase().includes(needle),
-    )
+  const matching = repos.value.filter(
+    (repo) =>
+      !needle || repo.full_name.toLowerCase().includes(needle) || (repo.description ?? "").toLowerCase().includes(needle),
+  );
+  return usage
+    .sort(matching, (repo) => repo.full_name)
     .sort((a, b) => Number(b.full_name === selected) - Number(a.full_name === selected));
 });
+
+function openRepo(repo: CloudRepo) {
+  if (repo.full_name !== selectedRepo.value?.full_name) usage.record(repo.full_name);
+  selectRepo(repo.full_name);
+}
 
 watch(
   () => selectedRepo.value?.full_name,
@@ -145,7 +154,7 @@ function onResize(dy: number) {
           :key="repo.id"
           class="ml-4 mr-4 px-3 py-1.5 cursor-pointer rounded-md transition-colors"
           :class="selectedRepo?.full_name === repo.full_name ? 'bg-surface-raised' : 'hover:bg-surface-raised'"
-          @click="selectRepo(repo.full_name)"
+          @click="openRepo(repo)"
           @mouseenter="hover(repo)"
           @mouseleave="leave"
           @contextmenu.prevent="menu = { x: $event.clientX, y: $event.clientY, repo }"

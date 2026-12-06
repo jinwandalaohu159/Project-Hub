@@ -1,6 +1,7 @@
 import { computed, ref, watch, type CSSProperties } from 'vue'
 import { usePersistentRef, clamp } from './usePersistentRef'
 import { useProjectEvents } from './useProjectEvents'
+import { useCodePanel } from './useCodePanel'
 import { morphLayout } from '../utils/viewTransition'
 
 const DEFAULT_LEFT_WIDTH = 300
@@ -27,7 +28,7 @@ export function usePanelLayout() {
 
   const leftCollapsed = usePersistentRef('left-collapsed', false)
   const middleCollapsed = usePersistentRef('middle-collapsed', false)
-  const rightCollapsed = usePersistentRef('right-collapsed', false)
+  const rightCollapsed = useCodePanel().collapsed
 
   const leftLayout = usePersistentRef<LeftLayout>('left-layout', 'horizontal')
 

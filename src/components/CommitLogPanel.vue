@@ -13,10 +13,10 @@ import { computed, watch, ref } from "vue";
 import { ChevronRight, FilePen, Loader2, Pencil, RotateCcw, Trash2 } from "lucide-vue-next";
 import { formatRelativeTime } from "../utils/time";
 import { useProjectData } from "../composables/useProjectData";
+import { useHistoryLimit } from "../composables/useHistoryLimit";
 import RecordEditDialog from "./RecordEditDialog.vue";
 import ContextMenu from "./ContextMenu.vue";
 
-const HISTORY_LIMIT = 100;
 const DRAFT_KEY = "__draft__";
 
 const { selectedProject, loadBranches, hasUnsavedChanges } = useProjectStore();
@@ -26,10 +26,13 @@ const { commitLogRefreshToken, notifyVersionContextChanged } = useProjectEvents(
 const { logOperation } = useAppLog();
 const { confirm } = useConfirm();
 const toast = useToast();
+const { limit: historyLimit } = useHistoryLimit();
 // The records on screen: the project's last loaded ones at once, then the fresh ones.
-const history = useProjectData<{ commits: CommitEntry[]; draft: DraftInfo | null }>("history", () => ({
+// `more`: the version has older records than the list holds.
+const history = useProjectData<{ commits: CommitEntry[]; draft: DraftInfo | null; more: boolean }>("history", () => ({
   commits: [],
   draft: null,
+  more: false,
 }));
 // Local edits (marking the current record, removing one) change what is shown until the next load.
 const commits = computed({
@@ -60,14 +63,16 @@ async function loadCommits() {
   }
   history.restore(project.id);
   const [log, currentDraft] = await Promise.all([
-    invoke<CommitEntry[]>("get_log", { repoPath: project.path, count: HISTORY_LIMIT }).catch(() => []),
+    // One more than shown tells whether older records exist.
+    invoke<CommitEntry[]>("get_log", { repoPath: project.path, count: historyLimit.value + 1 }).catch(() => []),
     invoke<DraftInfo | null>("get_draft", { repoPath: project.path }).catch(() => null),
   ]);
   if (project.id !== selectedProject.value?.id) return;
-  history.update(project.id, { commits: log, draft: currentDraft });
+  const limit = historyLimit.value;
+  history.update(project.id, { commits: log.slice(0, limit), draft: currentDraft, more: log.length > limit });
 }
 
-watch([selectedProject, commitLogRefreshToken], loadCommits, { immediate: true });
+watch([selectedProject, commitLogRefreshToken, historyLimit], loadCommits, { immediate: true });
 
 // A menu or edit opened for one project must not act on the next one.
 watch(selectedProject, () => {
@@ -186,7 +191,7 @@ function closeMenu() {
  */
 function canDelete(commit: CommitEntry) {
   if (commits.value.length <= 1) return false;
-  if (commits.value.length >= HISTORY_LIMIT) return true;
+  if (history.data.value.more) return true;
   const oldest = commits.value[commits.value.length - 1];
   return !(commit.is_current && oldest?.hash === commit.hash);
 }
@@ -275,7 +280,8 @@ async function discardDraft() {
   <div v-if="commits.length > 0 || draft" class="flex-1 min-h-0 flex flex-col border-t border-border">
     <div class="shrink-0 pl-5 pr-4 py-1.5 border-b border-border flex items-center justify-between">
       <h3 class="text-xs font-semibold text-muted uppercase tracking-wider">{{ t('history') }}</h3>
-      <span class="text-[11px] text-muted">{{ commits.length }}</span>
+      <!-- The list stops at the length chosen in the settings; "+" says there are older records. -->
+      <span class="text-[11px] text-muted">{{ commits.length }}{{ history.data.value.more ? '+' : '' }}</span>
     </div>
     <div ref="scroller" class="relative flex-1 min-h-0 overflow-y-auto">
       <!-- Re-keyed per project: another project's records ease in, with no empty frame between. -->

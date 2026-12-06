@@ -1,5 +1,6 @@
 //! The per-version "unsaved changes" entry: snapshots of the working tree kept as private refs.
 
+use crate::head::Head;
 use crate::history::LOG_FIELD_SEP;
 use crate::refs::{archive_prefix, draft_ref, unique_suffix, DRAFT_ARCHIVE_KEEP};
 use crate::{DraftInfo, GitService, RepoState, RestoreOutcome};
@@ -168,19 +169,21 @@ impl GitService {
         if branch.is_empty() {
             return Ok(None);
         }
-        let Some(hash) = self.resolve_commit(repo_path, &draft_ref(&branch)) else {
+        // One call whether or not there is a draft (there usually is none).
+        let draft_ref = draft_ref(&branch);
+        let format = "--format=%(refname)%1f%(objectname)%1f%(parent)%1f%(authordate:iso-strict)";
+        let output = self.run_git(repo_path, &["for-each-ref", format, &draft_ref])?;
+        let Some(fields) = output
+            .lines()
+            .map(|line| line.split(LOG_FIELD_SEP).collect::<Vec<_>>())
+            .find(|fields| fields.len() == 4 && fields[0] == draft_ref)
+        else {
             return Ok(None);
         };
-        let meta = self.run_git(repo_path, &["log", "-1", "--format=%P%x1f%aI", &hash])?;
-        let mut parts = meta.trim().splitn(2, LOG_FIELD_SEP);
-        let base = parts
-            .next()
-            .and_then(|parents| parents.split_whitespace().next())
-            .unwrap_or_default()
-            .to_string();
-        let time = parts
-            .next()
-            .and_then(|time| DateTime::parse_from_rfc3339(time.trim()).ok())
+        let hash = fields[1].trim().to_string();
+        let base = fields[2].split_whitespace().next().unwrap_or_default().to_string();
+        let time = DateTime::parse_from_rfc3339(fields[3].trim())
+            .ok()
             .map(|dt| dt.with_timezone(&Utc));
         let files = if base.is_empty() {
             0
@@ -265,6 +268,22 @@ impl GitService {
 
     /// Cheap fingerprint used by the UI to notice changes made outside the app (agents, terminals).
     pub fn get_repo_state(&self, repo_path: &str) -> Result<RepoState, String> {
+        match self.read_head(repo_path) {
+            Some(Head::Detached(head)) => {
+                return Ok(RepoState { branch: String::new(), head, draft: None });
+            }
+            Some(Head::Branch(branch)) => {
+                // The version's latest record and its draft, in one call.
+                let (branch_ref, draft_ref) = (format!("refs/heads/{branch}"), draft_ref(&branch));
+                let mut tips = self.ref_tips(repo_path, &[&branch_ref, &draft_ref])?;
+                return Ok(RepoState {
+                    head: tips.remove(&branch_ref).unwrap_or_default(),
+                    draft: tips.remove(&draft_ref),
+                    branch,
+                });
+            }
+            None => {}
+        }
         let branch = self.get_current_branch(repo_path)?;
         let head = self
             .run_git(repo_path, &["rev-parse", "-q", "--verify", "HEAD"])

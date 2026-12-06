@@ -30,6 +30,7 @@ const CODE_KEYS: Record<string, TranslationKey> = {
   EXPORT_DAMAGED: "errorExportDamaged",
   EXPORT_NO_FILES: "errorExportNoFiles",
   VERSION_DETACHED: "errorVersionDetached",
+  SAVE_PARTIAL_DURING_MERGE: "errorSavePartialDuringMerge",
   VERSION_EXISTS: "errorVersionExists",
   REMOTE_NOT_LINKED: "errorRemoteNotLinked",
   TARGET_HAS_HISTORY: "errorTargetHasHistory",

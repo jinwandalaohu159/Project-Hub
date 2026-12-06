@@ -9,10 +9,11 @@ import { useToast } from "../composables/useToast";
 import { usePersistentRef, clamp } from "../composables/usePersistentRef";
 import { errorText } from "../utils/errors";
 import { changeDisplayPath } from "../utils/path";
-import type { RepoState, StatusSummary } from "../types";
+import type { RepoState, SaveOutcome, StatusSummary } from "../types";
 import { Save } from "lucide-vue-next";
 import SaveVersionDialog from "./SaveVersionDialog.vue";
 import { useProjectData } from "../composables/useProjectData";
+import { changeSelectionFor } from "../composables/useChangeSelection";
 import PanelResizer from "./PanelResizer.vue";
 import FileStatusChip from "./FileStatusChip.vue";
 
@@ -46,6 +47,17 @@ let lastRepoState: string | null = null;
 
 const currentBranch = computed(() => branches.value.find((branch) => branch.is_current)?.name ?? "");
 
+// Which changes the next save records: all of them unless some are unticked.
+const selection = computed(() => (status.projectId.value ? changeSelectionFor(status.projectId.value) : null));
+const listedPaths = computed(() => changes.value.map((file) => file.path));
+const pickedCount = computed(() => selection.value?.count(listedPaths.value, totalChanges.value) ?? totalChanges.value);
+const pickedChanges = computed(() => changes.value.filter((file) => selection.value?.isPicked(file.path) ?? true));
+const allPicked = computed(() => pickedCount.value === totalChanges.value);
+
+function toggleAll() {
+  selection.value?.pickAll(!allPicked.value);
+}
+
 watch(totalChanges, setWorkingTreeChangeCount, { immediate: true });
 
 async function loadStatus(options: { force?: boolean } = {}) {
@@ -68,6 +80,9 @@ async function loadStatus(options: { force?: boolean } = {}) {
     });
     if (requestId !== statusRequestId) return;
     status.update(project.id, summary);
+    // Saved or undone meanwhile: a change no longer listed is no longer ticked or unticked. Only
+    // after a successful read: a failed one must not wipe out what the user unticked.
+    changeSelectionFor(project.id).keepListed(summary.files.map((file) => file.path));
   } catch {
     if (requestId !== statusRequestId) return;
     status.show(project.id, noChanges());
@@ -124,16 +139,24 @@ async function saveVersion(input: { title: string; description: string }) {
 
   const title = input.title || t("defaultSaveMessage");
   const message = input.description ? `${title}\n\n${input.description}` : title;
+  const selected = changeSelectionFor(project.id);
   saving.value = true;
   statusRequestId += 1;
   statusInFlight.value = false;
 
   try {
-    await invoke("git_save_version", {
+    const outcome = await invoke<SaveOutcome>("git_save_version", {
       repoPath: project.path,
       message,
+      ...selected.request(),
     });
     showSaveDialog.value = false;
+    // What is left (unticked changes) starts out ticked again for the next save.
+    selected.pickAll(true);
+    if (!outcome.recorded) {
+      toast.warning(t("nothingSaved"));
+      return;
+    }
     await loadBranches();
     await logOperation(project, "save.create", `${project.name}: ${title}`);
     notifyVersionSaved();
@@ -159,18 +182,38 @@ function onListResize(dy: number) {
     <div v-if="totalChanges > 0" class="shrink-0 border-t border-border bg-surface">
       <div class="pl-5 pr-4 pt-2.5">
         <div class="flex items-center justify-between mb-1.5">
-          <h3 class="text-xs font-semibold text-muted uppercase tracking-wider">{{ t('changes') }}</h3>
+          <label class="flex items-center gap-2 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              class="change-check"
+              :checked="allPicked"
+              :indeterminate="pickedCount > 0 && !allPicked"
+              @change="toggleAll"
+            />
+            <h3 class="text-xs font-semibold text-muted uppercase tracking-wider">{{ t('changes') }}</h3>
+          </label>
           <span class="text-[11px] text-muted">
-            {{ t('changesSummary', { shown: changes.length, total: totalChanges }) }}
+            {{ t('changesSummary', { shown: pickedCount, total: totalChanges }) }}
           </span>
         </div>
         <div class="overflow-y-auto" :style="{ height: `${listHeight}px` }">
-          <div v-for="file in changes" :key="file.path" class="flex items-center gap-2 py-1 text-xs">
+          <label
+            v-for="file in changes"
+            :key="file.path"
+            class="flex items-center gap-2 py-1 text-xs cursor-pointer select-none transition-opacity"
+            :class="selection?.isPicked(file.path) === false ? 'opacity-50' : ''"
+          >
+            <input
+              type="checkbox"
+              class="change-check"
+              :checked="selection?.isPicked(file.path) ?? true"
+              @change="selection?.toggle(file.path)"
+            />
             <FileStatusChip :status="file.status" />
             <span class="truncate text-muted flex-1" :title="changeDisplayPath(file)">
               <template v-if="file.old_path">{{ file.old_path }} → </template>{{ file.path }}
             </span>
-          </div>
+          </label>
           <div v-if="truncatedChanges" class="pt-1 pb-2 text-[11px] text-muted">
             {{ t('changesTruncated', { limit: changes.length, total: totalChanges }) }}
           </div>
@@ -180,18 +223,18 @@ function onListResize(dy: number) {
       <div class="pl-5 pr-4 py-2.5">
         <button
           class="btn btn-primary w-full"
-          :disabled="saving"
+          :disabled="saving || pickedCount === 0"
           @click="showSaveDialog = true"
         >
           <Save :size="14" />
-          {{ t('saveVersion') }}
+          {{ allPicked ? t('saveVersion') : t('savePicked', { count: pickedCount }) }}
         </button>
       </div>
       <SaveVersionDialog
         :open="showSaveDialog"
         :saving="saving"
-        :changes="changes"
-        :total="totalChanges"
+        :changes="pickedChanges"
+        :total="pickedCount"
         :branch="currentBranch"
         @save="saveVersion"
         @close="showSaveDialog = false"
@@ -199,3 +242,14 @@ function onListResize(dy: number) {
     </div>
   </Transition>
 </template>
+
+<style scoped>
+.change-check {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+</style>

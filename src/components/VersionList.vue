@@ -7,10 +7,13 @@ import { useVersionSwitch } from "../composables/useVersionSwitch";
 import BranchManager from "./BranchManager.vue";
 import PanelResizer from "./PanelResizer.vue";
 import SwitchConfirmModal from "./SwitchConfirmModal.vue";
-import { Check, Loader2, Search } from "lucide-vue-next";
+import { ArrowRightLeft, GitBranch, Loader2, Search } from "lucide-vue-next";
 import { formatRelativeTime } from "../utils/time";
 
-const DEFAULT_BRANCH_LIST_HEIGHT = 96;
+/** The list fits its versions up to this height (three and a half rows, so more of them show), then scrolls. */
+const DEFAULT_BRANCH_LIST_MAX_HEIGHT = 180;
+const MIN_BRANCH_LIST_HEIGHT = 44;
+const MAX_BRANCH_LIST_HEIGHT = 420;
 
 // The project's versions: search, management actions and the list to switch between them.
 
@@ -23,7 +26,7 @@ const { showModal, pendingBranch, unsavedChanges, switchingTarget, requestSwitch
   useVersionSwitch();
 
 const branchListRef = ref<HTMLElement | null>(null);
-const branchListHeight = usePersistentRef("branch-list-height", DEFAULT_BRANCH_LIST_HEIGHT);
+const branchListMaxHeight = usePersistentRef("branch-list-max-height", DEFAULT_BRANCH_LIST_MAX_HEIGHT);
 
 const currentBranch = computed(() => branches.value.find((branch) => branch.is_current) ?? null);
 
@@ -52,8 +55,11 @@ function formatTime(iso: string | null): string {
   return formatRelativeTime(iso, t);
 }
 
+/** Dragging starts from the height on screen, which is less than the maximum while the list is short. */
 function onBranchListResize(dy: number) {
-  branchListHeight.value = clamp(branchListHeight.value + dy, 44, 420);
+  const contentHeight = branchListRef.value?.scrollHeight ?? branchListMaxHeight.value;
+  const shown = Math.min(branchListMaxHeight.value, contentHeight);
+  branchListMaxHeight.value = clamp(shown + dy, MIN_BRANCH_LIST_HEIGHT, MAX_BRANCH_LIST_HEIGHT);
 }
 </script>
 
@@ -79,7 +85,11 @@ function onBranchListResize(dy: number) {
     <BranchManager />
   </div>
 
-  <div ref="branchListRef" class="shrink-0 overflow-y-auto border-b border-border-subtle/70" :style="{ height: `${branchListHeight}px` }">
+  <div
+    ref="branchListRef"
+    class="shrink-0 overflow-y-auto border-b border-border-subtle/70"
+    :style="{ maxHeight: `${branchListMaxHeight}px` }"
+  >
     <div v-if="branches.length === 0" class="flex flex-col items-center justify-center py-4">
       <span class="font-serif text-[17px] font-semibold text-muted">{{ t('noBranches') }}</span>
     </div>
@@ -91,51 +101,43 @@ function onBranchListResize(dy: number) {
       <div
         v-for="branch in filteredBranches"
         :key="branch.name"
-        class="group pl-5 pr-5 py-2 cursor-pointer border-b border-border-subtle/70 transition-colors"
+        class="version-row group flex items-start gap-2.5 pl-[18px] pr-4 py-[7px] border-l-2 transition-colors"
         :class="[
-          branch.is_current ? 'bg-surface-raised' : 'hover:bg-surface-raised',
+          branch.is_current ? 'version-current border-l-success cursor-default' : 'border-l-transparent hover:bg-surface-raised cursor-pointer',
           switching && switchingTarget !== branch.name ? 'opacity-45 pointer-events-none' : ''
         ]"
-        @click="requestSwitch(branch.name)"
+        @click="!branch.is_current && requestSwitch(branch.name)"
       >
-        <div class="flex items-start justify-between gap-3">
-          <div class="min-w-0">
-            <div class="flex items-center gap-2 min-w-0">
-              <span
-                v-if="branch.is_current"
-                class="w-2 h-2 rounded-full bg-success shrink-0"
-              ></span>
-              <span
-                class="text-sm truncate"
-                :class="branch.is_current ? 'text-success font-medium' : 'text-ink'"
-              >{{ branch.name }}</span>
-            </div>
-            <div class="text-xs text-muted truncate mt-1" :class="branch.is_current ? 'ml-4' : ''">
-              {{ branch.last_commit_message || t('unknown') }}
-            </div>
-            <div v-if="branch.last_commit_time" class="text-xs text-muted mt-0.5" :class="branch.is_current ? 'ml-4' : ''">
-              {{ formatTime(branch.last_commit_time) }}
-            </div>
-          </div>
-          <div class="shrink-0">
+        <span v-if="branch.is_current" class="mt-[5px] w-2 h-2 rounded-full bg-success shrink-0 mx-[3px]"></span>
+        <GitBranch v-else :size="14" class="mt-[3px] shrink-0 text-muted group-hover:text-ink transition-colors" />
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-2 min-w-0">
+            <span
+              class="text-[13px] truncate"
+              :class="branch.is_current ? 'text-success font-semibold' : 'text-ink font-medium'"
+            >{{ branch.name }}</span>
             <span
               v-if="branch.is_current"
-              class="inline-flex items-center gap-1 text-xs text-success px-2 py-1 rounded-md bg-success/10"
-            >
-              <Check :size="13" />
-              {{ t('current') }}
+              class="shrink-0 rounded bg-success/15 px-1.5 text-[11px] leading-[18px] text-success"
+            >{{ t('current') }}</span>
+            <span v-if="branch.last_commit_time" class="ml-auto shrink-0 text-[11px] text-muted">
+              {{ formatTime(branch.last_commit_time) }}
             </span>
+          </div>
+          <div class="mt-0.5 flex items-center gap-2 min-w-0 text-xs text-muted">
+            <span class="truncate flex-1">{{ branch.last_commit_message || t('unknown') }}</span>
             <span
-              v-else-if="switchingTarget === branch.name"
-              class="inline-flex items-center gap-1 text-xs text-primary px-2 py-1 rounded-md bg-primary/10"
+              v-if="switchingTarget === branch.name"
+              class="shrink-0 inline-flex items-center gap-1 text-primary"
             >
-              <Loader2 :size="13" class="spin" />
+              <Loader2 :size="12" class="spin" />
               {{ t('switchingVersion') }}
             </span>
             <span
-              v-else
-              class="text-xs text-muted opacity-0 group-hover:opacity-100 transition-opacity"
+              v-else-if="!branch.is_current"
+              class="shrink-0 inline-flex items-center gap-1 text-primary opacity-0 group-hover:opacity-100 transition-opacity"
             >
+              <ArrowRightLeft :size="12" />
               {{ t('switchToVersion') }}
             </span>
           </div>
@@ -143,7 +145,7 @@ function onBranchListResize(dy: number) {
       </div>
     </TransitionGroup>
   </div>
-  <PanelResizer direction="vertical" @resize="onBranchListResize" @reset="branchListHeight = DEFAULT_BRANCH_LIST_HEIGHT" />
+  <PanelResizer direction="vertical" @resize="onBranchListResize" @reset="branchListMaxHeight = DEFAULT_BRANCH_LIST_MAX_HEIGHT" />
 
   <SwitchConfirmModal
     :open="showModal"
@@ -153,3 +155,13 @@ function onBranchListResize(dy: number) {
     @cancel="cancel"
   />
 </template>
+
+<style scoped>
+.version-row + .version-row {
+  border-top: 1px solid color-mix(in srgb, var(--color-border-subtle) 70%, transparent);
+}
+
+.version-current {
+  background: color-mix(in srgb, var(--color-success) 8%, transparent);
+}
+</style>

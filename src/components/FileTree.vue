@@ -10,6 +10,7 @@ import { useToast } from "../composables/useToast";
 import { useFileTreeDrag } from "../composables/useFileTreeDrag";
 import { useFileTreeWatcher } from "../composables/useFileTreeWatcher";
 import { useIgnoreRules } from "../composables/useIgnoreRules";
+import { useCodePanel } from "../composables/useCodePanel";
 import { errorText } from "../utils/errors";
 import { dirname, isChildPath, replacePathPrefix } from "../utils/path";
 import { findNode, moveNode, removeNode } from "../utils/fileTree";
@@ -48,6 +49,7 @@ const { notifyWorkingTreeChanged } = useProjectEvents();
 const { confirm } = useConfirm();
 const toast = useToast();
 const { update: updateIgnoreRules } = useIgnoreRules();
+const codePanel = useCodePanel();
 const showIgnoreRules = ref(false);
 const treeRoot = ref<HTMLElement | null>(null);
 const fileTreeBody = ref<HTMLElement | null>(null);
@@ -108,6 +110,12 @@ function selectFileNode(path: string) {
   activeNodePath.value = path;
   selectFile(path);
   focusTree();
+}
+
+/** Double-click: the file opens in the content panel, which comes back if it was folded away. */
+function openFileNode(path: string) {
+  selectFileNode(path);
+  codePanel.reveal();
 }
 
 const REFRESH_SPIN_MS = 650;
@@ -411,6 +419,7 @@ function closeContextMenu() {
           :expanded-dirs="expandedDirs"
           @toggle-dir="toggleDir"
           @select-file="selectFileNode"
+          @open-file="openFileNode"
           @node-context-menu="openNodeContextMenu"
           @activate-node="activateNode"
           @node-mouse-down="beginNodePointerDrag"

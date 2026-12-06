@@ -16,6 +16,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   toggleDir: [path: string];
   selectFile: [path: string];
+  /** Double-clicked: open the file where it can be read. */
+  openFile: [path: string];
   nodeContextMenu: [event: MouseEvent, node: FileNode];
   activateNode: [node: FileNode];
   nodeMouseDown: [event: MouseEvent, node: FileNode];
@@ -86,6 +88,7 @@ function fileBadge(): string | null {
       ]"
       :style="{ paddingLeft: `${depth * 12 + 4}px` }"
       @click="activateAndOpen"
+      @dblclick="!node.is_dir && !suppressClick && emit('openFile', node.path)"
       @contextmenu.prevent.stop="emit('nodeContextMenu', $event, node)"
       @mousedown.left="emit('nodeMouseDown', $event, node)"
     >
@@ -112,6 +115,7 @@ function fileBadge(): string | null {
         :expanded-dirs="expandedDirs"
         @toggle-dir="emit('toggleDir', $event)"
         @select-file="emit('selectFile', $event)"
+        @open-file="emit('openFile', $event)"
         @node-context-menu="(event, node) => emit('nodeContextMenu', event, node)"
         @activate-node="emit('activateNode', $event)"
         @node-mouse-down="(event, node) => emit('nodeMouseDown', event, node)"

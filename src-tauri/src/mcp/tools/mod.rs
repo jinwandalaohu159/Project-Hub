@@ -82,6 +82,8 @@ fn agent_error(error: String) -> String {
         "NAME_INVALID_CHARS" => "The name must be a single folder name without / \\ : * ? \" < > |.".to_string(),
         "VERSION_EXISTS" => format!("The project already has a version named {detail}."),
         "VERSION_DETACHED" => "The project is not on a version right now (the user may be looking at an old state); ask the user to switch to a version in Project Hub.".to_string(),
+        "SAVE_PARTIAL_DURING_MERGE" => "A merge of versions is not finished yet: call save_record without paths and exclude to save all changes and finish it.".to_string(),
+        "SAVE_SCOPE_CONFLICT" => "Give either paths (save only these) or exclude (save all but these), not both.".to_string(),
         "UNSAVED_BEFORE_BLANK_VERSION" => "The project has unsaved changes. Save them with save_record first, or create the version without switch.".to_string(),
         _ => error,
     }

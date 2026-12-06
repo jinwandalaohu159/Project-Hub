@@ -1,9 +1,9 @@
 //! A project's unsaved changes and records: what changed, saving it as a record, the records of
 //! the current version, and going back to one of them.
 
-use super::{count_arg, pretty, read_only, resolve_project, short_id, str_arg, writes};
+use super::{count_arg, is_inside, pretty, read_only, resolve_project, short_id, str_arg, writes};
 use crate::mcp::McpHost;
-use git_service::{CommitLog, GitService};
+use git_service::{CommitLog, GitService, SaveScope};
 use serde_json::{json, Value};
 
 const DEFAULT_DIFF_BYTES: usize = 60_000;
@@ -31,13 +31,23 @@ pub(super) fn definitions(project: &Value) -> Vec<Value> {
         }),
         json!({
             "name": "save_record",
-            "description": "Save all unsaved changes as a new record of the current version.",
+            "description": "Save unsaved changes as a new record of the current version: all of them, or only some with paths (just these) or exclude (all but these). Changes left out stay unsaved for a later save_record. get_status lists the changed paths.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "project": project,
                     "title": { "type": "string", "description": "One-line summary of the change." },
-                    "description": { "type": "string", "description": "Details: what changed and why." }
+                    "description": { "type": "string", "description": "Details: what changed and why." },
+                    "paths": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Save only these changes. Give the paths get_status lists (relative to the project; absolute paths inside it work too); a folder that is not itself listed stands for every change inside it. Leave out to save all changes."
+                    },
+                    "exclude": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Save all changes except these (same paths as for paths); they stay unsaved. Not together with paths."
+                    }
                 },
                 "required": ["project", "title"]
             },
@@ -128,24 +138,69 @@ fn save_record(host: &dyn McpHost, git: &GitService, args: &Value) -> Result<Str
     if title.is_empty() {
         return Err("Missing \"title\".".to_string());
     }
+    let scope = SaveScope::from_lists(
+        change_paths(args, "paths", &project.path)?,
+        change_paths(args, "exclude", &project.path)?,
+    )?;
     git.ensure_versioned(&project.path)?;
     if !git.has_unsaved_changes(&project.path)? {
         return Ok("Nothing to save: the project has no unsaved changes.".to_string());
     }
     let description = str_arg(args, "description");
     let message = if description.is_empty() { title.to_string() } else { format!("{title}\n\n{description}") };
-    let before = git.get_repo_state(&project.path)?.head;
-    git.save_version(&project.path, &message)?;
-    // E.g. an empty folder that could not be given its marker: nothing was recorded.
-    if git.get_repo_state(&project.path)?.head == before {
-        return Ok("Nothing to save: the unsaved changes could not be recorded.".to_string());
+    let outcome = git.save_changes(&project.path, &message, &scope)?;
+    let unmatched = if outcome.unmatched.is_empty() {
+        String::new()
+    } else {
+        format!(" These paths have no unsaved changes: {}.", outcome.unmatched.join(", "))
+    };
+    if !outcome.recorded {
+        return Ok(match scope {
+            // E.g. an empty folder that could not be given its marker.
+            SaveScope::All => "Nothing to save: the unsaved changes could not be recorded.".to_string(),
+            _ => format!("Nothing saved: none of the picked changes is unsaved.{unmatched} get_status lists the unsaved changes."),
+        });
     }
     host.on_changed(&project, "save.create", title);
     let version = git.get_current_branch(&project.path).unwrap_or_default();
-    Ok(match git.get_log(&project.path, 1)?.first() {
+    let saved = match git.get_log(&project.path, 1)?.first() {
         Some(record) => format!("Saved record {} \"{}\" in version {version}.", short_id(&record.hash), record.message),
         None => "Saved.".to_string(),
-    })
+    };
+    let left = match scope {
+        SaveScope::All => 0,
+        _ => git.settled(&project.path, |git| git.get_status_summary(&project.path, 0))?.total,
+    };
+    let left = if left > 0 { format!(" {left} change(s) left unsaved.") } else { String::new() };
+    Ok(format!("{saved}{left}{unmatched}"))
+}
+
+/// A list of change paths given as `key`, relative to the project; `None` when not given.
+fn change_paths(args: &Value, key: &str, root: &str) -> Result<Option<Vec<String>>, String> {
+    let Some(value) = args.get(key).filter(|value| !value.is_null()) else {
+        return Ok(None);
+    };
+    let items = value.as_array().ok_or_else(|| format!("\"{key}\" must be a list of paths."))?;
+    let paths: Vec<String> = items
+        .iter()
+        .filter_map(Value::as_str)
+        .map(|path| relative_to_project(path, root))
+        .filter(|path| !path.is_empty() && path != ".")
+        .collect();
+    if paths.is_empty() {
+        return Err(format!("\"{key}\" names no path; leave it out to save all changes."));
+    }
+    Ok(Some(paths))
+}
+
+/// `path` relative to the project folder `root` when it lies inside it, '/'-separated.
+fn relative_to_project(path: &str, root: &str) -> String {
+    let path = path.trim().replace('\\', "/");
+    if !is_inside(&path, root) {
+        return path;
+    }
+    let root_len = root.replace('\\', "/").trim_end_matches('/').len();
+    path.get(root_len..).unwrap_or_default().trim_start_matches('/').to_string()
 }
 
 fn list_records(host: &dyn McpHost, git: &GitService, args: &Value) -> Result<String, String> {
@@ -205,5 +260,29 @@ mod tests {
         assert!(!dir.path().join("src").join("b.txt").exists());
         let status = call(&host, "get_status", json!({ "project": "Demo" }));
         assert!(text(&status).contains("\"draft\": {"), "{}", text(&status));
+    }
+
+    /// Guards: an agent's `paths`/`exclude` not reaching the save, so it believes it saved some
+    /// files while all of them were recorded (or the reverse).
+    #[test]
+    fn save_record_saves_only_the_named_paths_or_all_but_the_excluded_ones() {
+        let (host, dir) = host_with_repo();
+        let root = dir.path().to_string_lossy().to_string();
+        for name in ["one.txt", "two.txt", "three.txt"] {
+            std::fs::write(dir.path().join(name), name).unwrap();
+        }
+        let absolute = dir.path().join("one.txt").to_string_lossy().to_string();
+
+        let saved = call(&host, "save_record", json!({ "project": root, "title": "One", "paths": [absolute, "nope.txt"] }));
+        let message = text(&saved);
+        assert!(message.contains("2 change(s) left unsaved") && message.contains("nope.txt"), "{message}");
+
+        let saved = call(&host, "save_record", json!({ "project": root, "title": "Two", "exclude": ["three.txt"] }));
+        assert!(text(&saved).contains("1 change(s) left unsaved"), "{}", text(&saved));
+        let status = text(&call(&host, "get_status", json!({ "project": root })));
+        assert!(status.contains("three.txt") && !status.contains("two.txt"), "{status}");
+
+        let both = call(&host, "save_record", json!({ "project": root, "title": "x", "paths": ["a"], "exclude": ["b"] }));
+        assert_eq!(both["result"]["isError"], true, "{both}");
     }
 }

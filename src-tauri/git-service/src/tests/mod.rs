@@ -2,6 +2,7 @@
 
 use super::*;
 use std::fs;
+use std::path::Path;
 use std::process::Command;
 
 mod branches;
@@ -10,6 +11,7 @@ mod history;
 mod ignore;
 mod remote;
 mod rewrite;
+mod save_scope;
 mod status;
 mod sync;
 mod tags;

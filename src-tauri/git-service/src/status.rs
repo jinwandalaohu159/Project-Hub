@@ -15,6 +15,37 @@ use std::path::{Path, PathBuf};
 
 pub(crate) const KEEP_FILE_NAME: &str = ".project-hub-keep";
 
+/// Unsaved changes picked for a save.
+pub(crate) struct PickedChanges {
+    /// Git's paths of the picked changes, to be used as literal pathspecs.
+    pub pathspecs: Vec<String>,
+    /// Requested paths that matched no change.
+    pub unmatched: Vec<String>,
+}
+
+/// A change path as compared: '/'-separated, without "./" in front or '/' at the end.
+fn normalize_change_path(path: &str) -> String {
+    let path = path.trim().replace('\\', "/");
+    let path = path.strip_prefix("./").unwrap_or(&path);
+    path.trim_end_matches('/').to_string()
+}
+
+fn same_change_path(a: &str, b: &str) -> bool {
+    // Windows file names ignore case; so do paths someone typed for them.
+    if cfg!(windows) {
+        a.eq_ignore_ascii_case(b)
+    } else {
+        a == b
+    }
+}
+
+/// Whether `path` lies below `folder` (both normalized).
+fn is_inside_folder(path: &str, folder: &str) -> bool {
+    path.len() > folder.len() + 1
+        && path.as_bytes()[folder.len()] == b'/'
+        && same_change_path(&path[..folder.len()], folder)
+}
+
 /// What the empty-folder rules see inside one folder.
 #[derive(Default)]
 struct FolderListing {
@@ -52,9 +83,65 @@ impl GitService {
         Ok(diffs)
     }
 
-    /// One `git status`: the changes it reports and the folders it ignores (relative to the
-    /// project, '/'-separated, no trailing slash).
+    /// One `git status`: the changes it reports, as the change list shows them, and the folders it
+    /// ignores (relative to the project, '/'-separated, no trailing slash).
     fn git_status(&self, repo_path: &str) -> Result<(Vec<FileDiff>, HashSet<String>), String> {
+        let (diffs, ignored) = self.raw_git_status(repo_path)?;
+        let diffs = diffs
+            .into_iter()
+            .map(|mut diff| {
+                diff.path = self.display_path_for_status(diff.path);
+                diff
+            })
+            .collect();
+        Ok((diffs, ignored))
+    }
+
+    /// The unsaved changes `paths` picks (see [`crate::SaveScope`]) as exact git pathspecs.
+    /// A rename brings its old path along, and a folder's marker follows what is picked inside it.
+    pub(crate) fn pick_changes(&self, repo_path: &str, paths: &[String]) -> Result<PickedChanges, String> {
+        let (entries, _) = self.raw_git_status(repo_path)?;
+        let shown: Vec<String> = entries
+            .iter()
+            .map(|entry| normalize_change_path(&self.display_path_for_status(entry.path.clone())))
+            .collect();
+        let mut picked = vec![false; entries.len()];
+        let mut unmatched = Vec::new();
+        for path in paths {
+            let wanted = normalize_change_path(path);
+            let exact: Vec<usize> = (0..entries.len()).filter(|&i| same_change_path(&shown[i], &wanted)).collect();
+            let hits = if exact.is_empty() && !wanted.is_empty() {
+                (0..entries.len()).filter(|&i| is_inside_folder(&shown[i], &wanted)).collect()
+            } else {
+                exact
+            };
+            if hits.is_empty() {
+                unmatched.push(path.clone());
+            }
+            for i in hits {
+                picked[i] = true;
+            }
+        }
+        let marker_suffix = format!("/{KEEP_FILE_NAME}");
+        for i in 0..entries.len() {
+            if !picked[i]
+                && entries[i].path.ends_with(&marker_suffix)
+                && (0..entries.len()).any(|j| picked[j] && is_inside_folder(&shown[j], &shown[i]))
+            {
+                picked[i] = true;
+            }
+        }
+        let pathspecs = entries
+            .into_iter()
+            .zip(picked)
+            .filter(|(_, picked)| *picked)
+            .flat_map(|(entry, _)| std::iter::once(entry.path).chain(entry.old_path))
+            .collect();
+        Ok(PickedChanges { pathspecs, unmatched })
+    }
+
+    /// [`Self::git_status`] with git's own paths: a folder's marker file rather than the folder.
+    fn raw_git_status(&self, repo_path: &str) -> Result<(Vec<FileDiff>, HashSet<String>), String> {
         self.ensure_default_ignores(repo_path)?;
         let output = self.run_git(
             repo_path,
@@ -69,14 +156,7 @@ impl GitService {
                 "--ignored=matching",
             ],
         )?;
-        let diffs = parse_porcelain_z(&output)
-            .into_iter()
-            .map(|mut diff| {
-                diff.path = self.display_path_for_status(diff.path);
-                diff
-            })
-            .collect();
-        Ok((diffs, parse_ignored_dirs(&output)))
+        Ok((parse_porcelain_z(&output), parse_ignored_dirs(&output)))
     }
 
     pub fn get_status(&self, repo_path: &str) -> Result<Vec<FileDiff>, String> {

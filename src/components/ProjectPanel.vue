@@ -10,6 +10,7 @@ import { useGuide } from "../composables/useGuide";
 import { useCloudMode } from "../composables/useCloudMode";
 import { useCloudRepos } from "../composables/useCloudRepos";
 import { useAccount } from "../composables/useAccount";
+import { useUsageRanking } from "../composables/useUsageRanking";
 import GitStatusPanel from "./GitStatusPanel.vue";
 import VersionList from "./VersionList.vue";
 import CommitLogPanel from "./CommitLogPanel.vue";
@@ -46,6 +47,7 @@ const guide = useGuide();
 const { isCloud, start: startCloud } = useCloudMode();
 const { repos: cloudRepos, selectedRepo } = useCloudRepos();
 const { ensureLoaded } = useAccount();
+const usage = useUsageRanking("projects");
 
 const projectQuery = ref("");
 const branchQuery = ref("");
@@ -72,6 +74,7 @@ const selectedProjectLabel = computed(() => {
 
 const listCount = computed(() => (isCloud.value ? cloudRepos.value.length : projects.value.length));
 
+/** The open project first, then the most used. */
 const orderedProjects = computed(() => {
   const selectedId = selectedProjectId.value;
   const query = projectQuery.value.trim().toLowerCase();
@@ -83,13 +86,15 @@ const orderedProjects = computed(() => {
     );
   });
 
-  if (!selectedId) return visibleProjects;
-  return [...visibleProjects].sort((a, b) => {
-    if (a.id === selectedId) return -1;
-    if (b.id === selectedId) return 1;
-    return 0;
-  });
+  return usage
+    .sort(visibleProjects, (project) => project.id)
+    .sort((a, b) => Number(b.id === selectedId) - Number(a.id === selectedId));
 });
+
+function openProject(project: Project) {
+  if (project.id !== selectedProjectId.value) usage.record(project.id);
+  void selectProject(project.id);
+}
 
 watch(
   selectedProjectId,
@@ -109,6 +114,7 @@ async function confirmRemove(project: Project) {
   if (!ok) return;
   try {
     await removeProject(project.id);
+    usage.forget(project.id);
     toast.success(t('projectRemoved', { name: project.name }));
   } catch (error) {
     toast.error(String(error));
@@ -198,7 +204,7 @@ function onProjectListResize(dy: number) {
                   ? 'bg-surface-raised'
                   : 'hover:bg-surface-raised'
               "
-              @click="selectProject(project.id)"
+              @click="openProject(project)"
               @contextmenu.prevent="openMenu($event, project)"
             >
               <div class="flex items-center justify-between gap-2">

@@ -93,3 +93,29 @@ fn worktree_diff_includes_new_files() {
     assert!(diff.contains("fresh content"));
     assert!(svc().has_unsaved_changes(&repo.path).unwrap());
 }
+
+/// Guards: the cheap state fingerprint (read from .git/HEAD) missing a save, a draft or leaving a
+/// version, which would keep the app from noticing changes agents and terminals make.
+#[test]
+fn repo_state_follows_saves_drafts_and_detached_heads() {
+    let repo = TestRepo::new();
+    let branch = git_out(&repo.path, &["branch", "--show-current"]);
+    let state = svc().get_repo_state(&repo.path).unwrap();
+    assert_eq!(state.branch, branch);
+    assert_eq!(state.head, git_out(&repo.path, &["rev-parse", "HEAD"]));
+    assert_eq!(state.draft, None);
+
+    repo.modify_file("README.md", "saved");
+    svc().save_version(&repo.path, "next").unwrap();
+    repo.modify_file("README.md", "put aside");
+    svc().stash_to_draft(&repo.path).unwrap();
+    let state = svc().get_repo_state(&repo.path).unwrap();
+    assert_eq!(state.head, git_out(&repo.path, &["rev-parse", "HEAD"]));
+    assert_eq!(state.draft.as_deref(), Some(svc().get_draft(&repo.path).unwrap().unwrap().hash.as_str()));
+
+    git_out(&repo.path, &["checkout", "--detach", "HEAD~1"]);
+    let state = svc().get_repo_state(&repo.path).unwrap();
+    assert_eq!((state.branch.as_str(), state.draft), ("", None));
+    assert_eq!(state.head, git_out(&repo.path, &["rev-parse", "HEAD"]));
+    assert_eq!(svc().get_current_branch(&repo.path).unwrap(), "");
+}

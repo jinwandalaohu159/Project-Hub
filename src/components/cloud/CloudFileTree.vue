@@ -8,6 +8,7 @@ import { useCloudRepos } from "../../composables/useCloudRepos";
 import { useCloudView } from "../../composables/useCloudView";
 import { useCloudFiles } from "../../composables/useCloudFiles";
 import { useI18n } from "../../composables/useI18n";
+import { useCodePanel } from "../../composables/useCodePanel";
 import { fileUrl, repoUrl } from "../../utils/githubUrls";
 import type { FileNode } from "../../composables/useFileStore";
 
@@ -17,6 +18,7 @@ const { selectedRepo } = useCloudRepos();
 const { viewedBranch, viewLoading } = useCloudView();
 const { nodes, truncated, treeKey, treeLoading, treeError, selectedFile, loadTree, selectFile } = useCloudFiles();
 
+const codePanel = useCodePanel();
 const expandedDirs = ref(new Set<string>());
 const activePath = ref<string | null>(null);
 
@@ -40,6 +42,12 @@ function toggleDir(path: string) {
 
 function activate(node: FileNode) {
   activePath.value = node.path;
+}
+
+/** Double-click: the file opens in the content panel, which comes back if it was folded away. */
+function openFile(path: string) {
+  selectFile(path);
+  codePanel.reveal();
 }
 
 function openOnGithub() {
@@ -97,6 +105,7 @@ function openOnGithub() {
           :expanded-dirs="expandedDirs"
           @toggle-dir="toggleDir"
           @select-file="selectFile"
+          @open-file="openFile"
           @activate-node="activate"
         />
         <p v-if="truncated" class="mt-2 px-2 text-[11px] text-warning">{{ t('cloudTreeTruncated') }}</p>

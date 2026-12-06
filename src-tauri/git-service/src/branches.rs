@@ -1,8 +1,10 @@
 //! Versions (git branches): listing, switching, creating, deleting and merging.
 
+use crate::head::Head;
 use crate::refs::draft_ref;
 use crate::{Branch, GitService};
 use chrono::{DateTime, NaiveDateTime, Utc};
+use std::collections::HashMap;
 
 impl GitService {
     pub fn get_branches(&self, repo_path: &str) -> Result<Vec<Branch>, String> {
@@ -50,9 +52,27 @@ impl GitService {
         Ok(branches)
     }
 
+    /// The current version's name; empty when HEAD is on no version.
     pub fn get_current_branch(&self, repo_path: &str) -> Result<String, String> {
-        let output = self.run_git(repo_path, &["branch", "--show-current"])?;
-        Ok(output.trim().to_string())
+        match self.read_head(repo_path) {
+            Some(Head::Branch(name)) => Ok(name),
+            Some(Head::Detached(_)) => Ok(String::new()),
+            None => Ok(self.run_git(repo_path, &["branch", "--show-current"])?.trim().to_string()),
+        }
+    }
+
+    /// The commits `refs` (full names) point at, in one git call; refs that do not exist are left out.
+    pub(crate) fn ref_tips(&self, repo_path: &str, refs: &[&str]) -> Result<HashMap<String, String>, String> {
+        let mut args = vec!["for-each-ref", "--format=%(refname)%09%(objectname)"];
+        args.extend(refs);
+        let output = self.run_git(repo_path, &args)?;
+        // A pattern also matches refs below it; only the exact names are wanted.
+        Ok(output
+            .lines()
+            .filter_map(|line| line.split_once('\t'))
+            .filter(|(name, _)| refs.contains(name))
+            .map(|(name, hash)| (name.to_string(), hash.trim().to_string()))
+            .collect())
     }
 
     pub(crate) fn require_current_branch(&self, repo_path: &str) -> Result<String, String> {

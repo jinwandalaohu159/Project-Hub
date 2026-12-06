@@ -72,7 +72,7 @@ const guide: Guide = {
           items: [
             "The layout button next to the Projects title switches between **side by side** and **stacked** panels.",
             "Drag the lines between panels to resize them; **double-click** a line to restore its size.",
-            "Click a panel's title to fold it away and make room for the others.",
+            "Click a panel's title to fold it away and make room for the others; while the content panel on the right is folded, **double-click** a file to open it and bring the panel back.",
             "Top right: the **User guide** (this) and **Settings**.",
           ],
         },
@@ -86,7 +86,7 @@ const guide: Guide = {
         { type: "heading", text: "Save" },
         {
           type: "paragraph",
-          text: "**Unsaved changes** lists every change, marked **Edit**, **Add**, **Del** or **Renamed**. Click **Save version…** and write a title and details. The title may stay empty; a default one is used.",
+          text: "**Unsaved changes** lists every change, marked **Edit**, **Add**, **Del** or **Renamed**. Click **Save version…** and write a title and details. The title may stay empty; a default one is used. To save only some of them, untick the ones to leave for later (the box by the title ticks all or none); the button becomes **Save … selected**, and unticked changes stay unsaved. Save history shows the latest 100 records; change that in **Settings**.",
         },
         { type: "heading", text: "Go back to a save" },
         {

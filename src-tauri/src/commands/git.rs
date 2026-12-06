@@ -102,13 +102,17 @@ pub(crate) async fn git_commit(state: tauri::State<'_, AppState>, repo_path: Str
     run_git_as(identity_of(&state), move |svc| svc.commit(&repo_path, &message)).await
 }
 
+/// Saves the unsaved changes as a record: all of them, `only` these, or all `except` these.
 #[tauri::command]
 pub(crate) async fn git_save_version(
     state: tauri::State<'_, AppState>,
     repo_path: String,
     message: String,
-) -> Result<(), String> {
-    run_git_as(identity_of(&state), move |svc| svc.save_version(&repo_path, &message)).await
+    only: Option<Vec<String>>,
+    except: Option<Vec<String>>,
+) -> Result<git_service::SaveOutcome, String> {
+    let scope = git_service::SaveScope::from_lists(only, except)?;
+    run_git_as(identity_of(&state), move |svc| svc.save_changes(&repo_path, &message, &scope)).await
 }
 
 #[tauri::command]

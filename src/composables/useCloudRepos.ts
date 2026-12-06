@@ -4,6 +4,8 @@ import { usePersistentRef } from "./usePersistentRef";
 import { useAccount } from "./useAccount";
 import { useI18n } from "./useI18n";
 import { errorText } from "../utils/errors";
+import { onRepoRenamed } from "../utils/cloudRenames";
+import { useUsageRanking } from "./useUsageRanking";
 import type { CloudRepo } from "../types";
 
 const repos = ref<CloudRepo[]>([]);
@@ -12,6 +14,9 @@ const reposError = ref<string | null>(null);
 /** The fresh list has arrived this session (before that, the saved one may be on screen). */
 let fresh = false;
 let selectedName: Ref<string | null> | null = null;
+
+// A renamed repository keeps its place in the list.
+onRepoRenamed((from, to) => useUsageRanking("cloud-repos").rename(from, to));
 
 /** The GitHub account's repositories and which one is selected. */
 export function useCloudRepos() {

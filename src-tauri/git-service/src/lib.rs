@@ -17,6 +17,7 @@ mod bundle;
 mod command;
 mod default_ignores;
 mod draft;
+mod head;
 mod history;
 mod housekeeping;
 mod ignore;
@@ -110,6 +111,46 @@ pub struct VersioningOutcome {
     pub initialized: bool,
     /// The repository had no record and the first one was created.
     pub initial_version: bool,
+}
+
+/// Which unsaved changes a save records. Paths are as the change list shows them: relative to the
+/// project, '/'-separated, a folder for a new or empty folder. A path that is no listed change but a
+/// folder holding some stands for all of them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum SaveScope {
+    #[default]
+    All,
+    /// Only these; the rest stays unsaved.
+    Only(Vec<String>),
+    /// All but these, which stay unsaved.
+    Except(Vec<String>),
+}
+
+impl SaveScope {
+    /// From the "only" and "except" lists a caller may give; at most one of them.
+    pub fn from_lists(only: Option<Vec<String>>, except: Option<Vec<String>>) -> Result<Self, String> {
+        match (only, except) {
+            (Some(_), Some(_)) => Err(SAVE_SCOPE_CONFLICT.to_string()),
+            (Some(only), None) => Ok(Self::Only(only)),
+            (None, Some(except)) if !except.is_empty() => Ok(Self::Except(except)),
+            _ => Ok(Self::All),
+        }
+    }
+}
+
+/// Error returned for a save given both "only" and "except" paths.
+pub const SAVE_SCOPE_CONFLICT: &str = "SAVE_SCOPE_CONFLICT";
+
+/// Error returned for saving only some changes while a merge waits for its result to be saved.
+pub const SAVE_PARTIAL_DURING_MERGE: &str = "SAVE_PARTIAL_DURING_MERGE";
+
+/// What a save did.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SaveOutcome {
+    /// A record was made; false when nothing (of what was picked) was left to save.
+    pub recorded: bool,
+    /// Paths of the scope that matched no unsaved change.
+    pub unmatched: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

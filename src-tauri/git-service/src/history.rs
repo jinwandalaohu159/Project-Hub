@@ -1,7 +1,7 @@
 //! Save records: saving, the checkpoint refs that keep later records listed, and restoring.
 
 use crate::refs::ref_segment;
-use crate::{CommitLog, GitService, RestoreOutcome, VersioningOutcome};
+use crate::{CommitLog, GitService, RestoreOutcome, SaveOutcome, SaveScope, VersioningOutcome, SAVE_PARTIAL_DURING_MERGE};
 use std::path::Path;
 use chrono::{DateTime, Utc};
 
@@ -105,23 +105,89 @@ impl GitService {
         Ok(())
     }
 
+    /// Saves every unsaved change as a new record.
     pub fn save_version(&self, repo_path: &str, message: &str) -> Result<(), String> {
-        let result = self.save_version_locked(repo_path, message);
-        if result.is_ok() {
+        self.save_changes(repo_path, message, &SaveScope::All).map(drop)
+    }
+
+    /// Saves the unsaved changes `scope` picks as a new record; the others stay unsaved.
+    pub fn save_changes(&self, repo_path: &str, message: &str, scope: &SaveScope) -> Result<SaveOutcome, String> {
+        let result = self.save_changes_locked(repo_path, message, scope);
+        if result.as_ref().is_ok_and(|outcome| outcome.recorded) {
             self.schedule_housekeeping(repo_path);
         }
         result
     }
 
-    fn save_version_locked(&self, repo_path: &str, message: &str) -> Result<(), String> {
+    fn save_changes_locked(&self, repo_path: &str, message: &str, scope: &SaveScope) -> Result<SaveOutcome, String> {
         lock_repo!(repo_path);
-        // Empty folders are part of every save, not only of saves without other changes.
-        self.add_all_with_empty_dir_markers(repo_path)?;
-        if !self.has_staged_changes(repo_path)? {
+        // A merge (or another git operation) half-way through is finished by saving everything:
+        // part of it would record the merge without the rest, or drop the merge altogether.
+        if *scope != SaveScope::All && self.operation_in_progress(repo_path)? {
+            return Err(SAVE_PARTIAL_DURING_MERGE.to_string());
+        }
+        let unmatched = match scope {
+            // Empty folders are part of every save, not only of saves without other changes.
+            SaveScope::All => {
+                self.add_all_with_empty_dir_markers(repo_path)?;
+                Vec::new()
+            }
+            SaveScope::Only(paths) => {
+                self.ensure_default_ignores(repo_path)?;
+                self.sync_empty_dir_markers(repo_path)?;
+                let picked = self.pick_changes(repo_path, paths)?;
+                // Only the picked changes are staged, whatever was staged before.
+                self.unstage(repo_path, None)?;
+                self.with_pathspecs(repo_path, &["add", "--all"], &picked.pathspecs)?;
+                picked.unmatched
+            }
+            SaveScope::Except(paths) => {
+                self.ensure_default_ignores(repo_path)?;
+                self.sync_empty_dir_markers(repo_path)?;
+                // Picked before staging: git lists a new folder as one entry only while it is unstaged.
+                let picked = self.pick_changes(repo_path, paths)?;
+                self.run_git(repo_path, &["add", "--all"])?;
+                self.unstage(repo_path, Some(&picked.pathspecs))?;
+                picked.unmatched
+            }
+        };
+        let recorded = self.has_staged_changes(repo_path)?;
+        if recorded {
+            self.commit(repo_path, message)?;
+        }
+        Ok(SaveOutcome { recorded, unmatched })
+    }
+
+    /// Whether a merge, cherry-pick or revert is waiting for its result to be saved.
+    fn operation_in_progress(&self, repo_path: &str) -> Result<bool, String> {
+        let git_dir = self.git_dir(repo_path)?;
+        Ok(["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"]
+            .iter()
+            .any(|name| git_dir.join(name).is_file()))
+    }
+
+    /// Puts staged changes back as they are in the current record: all of them, or those `pathspecs` name.
+    fn unstage(&self, repo_path: &str, pathspecs: Option<&[String]>) -> Result<(), String> {
+        match (pathspecs, self.has_commits(repo_path)) {
+            (None, true) => self.run_git(repo_path, &["reset", "-q"]).map(drop),
+            (None, false) => self.run_git(repo_path, &["read-tree", "--empty"]).map(drop),
+            (Some(specs), true) => self.with_pathspecs(repo_path, &["reset", "-q"], specs),
+            (Some(specs), false) => {
+                self.with_pathspecs(repo_path, &["rm", "--cached", "-r", "-q", "--ignore-unmatch"], specs)
+            }
+        }
+    }
+
+    /// Runs `args` on exactly the paths `pathspecs` lists, however many and whatever their names.
+    fn with_pathspecs(&self, repo_path: &str, args: &[&str], pathspecs: &[String]) -> Result<(), String> {
+        if pathspecs.is_empty() {
             return Ok(());
         }
-
-        self.commit(repo_path, message)
+        let mut args = args.to_vec();
+        args.extend(["--pathspec-from-file=-", "--pathspec-file-nul"]);
+        let input: String = pathspecs.iter().map(|spec| format!("{spec}\0")).collect();
+        self.run_git_with_input(repo_path, &args, &[("GIT_LITERAL_PATHSPECS", "1")], &input)
+            .map(drop)
     }
 
     pub(crate) fn has_staged_changes(&self, repo_path: &str) -> Result<bool, String> {
@@ -164,13 +230,10 @@ impl GitService {
             .collect())
     }
 
+    /// The current version's newest `count` records, the restored-from ones included. One git call:
+    /// the record HEAD is on is marked by git's own decoration rather than looked up separately.
     pub fn get_log(&self, repo_path: &str, count: usize) -> Result<Vec<CommitLog>, String> {
         let current_branch = self.get_current_branch(repo_path).unwrap_or_default();
-        let current_head = self
-            .run_git(repo_path, &["rev-parse", "HEAD"])
-            .unwrap_or_default()
-            .trim()
-            .to_string();
         // A glob keeps the command line short however many records were restored.
         let checkpoints = if current_branch.trim().is_empty() {
             None
@@ -183,20 +246,24 @@ impl GitService {
             "log".to_string(),
             limit,
             "--date-order".to_string(),
-            "--format=%H%x1f%an%x1f%aI%x1f%s%x1f%b%x1e".to_string(),
+            // Only HEAD decorates a record, so %D is "HEAD" (or "HEAD -> branch") on the current one.
+            "--decorate-refs=HEAD".to_string(),
+            "--format=%H%x1f%an%x1f%aI%x1f%D%x1f%s%x1f%b%x1e".to_string(),
             "HEAD".to_string(),
         ];
         args.extend(checkpoints);
         let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
         let output = self.run_git(repo_path, &arg_refs)?;
+        // `--date-order` walks the whole history unless git has a commit-graph.
+        self.ensure_commit_graph(repo_path);
         let mut logs = Vec::new();
         for record in output.split(LOG_RECORD_SEP) {
             let record = record.trim_start_matches(['\n', '\r']);
             if record.trim().is_empty() {
                 continue;
             }
-            let parts: Vec<&str> = record.splitn(5, LOG_FIELD_SEP).collect();
-            if parts.len() < 4 {
+            let parts: Vec<&str> = record.splitn(6, LOG_FIELD_SEP).collect();
+            if parts.len() < 5 {
                 continue;
             }
             let time = DateTime::parse_from_rfc3339(parts[2].trim())
@@ -206,9 +273,9 @@ impl GitService {
                 hash: parts[0].trim().to_string(),
                 author: parts[1].trim().to_string(),
                 time,
-                message: parts[3].trim().to_string(),
-                body: parts.get(4).map(|s| s.trim().to_string()).unwrap_or_default(),
-                is_current: parts[0].trim() == current_head,
+                message: parts[4].trim().to_string(),
+                body: parts.get(5).map(|s| s.trim().to_string()).unwrap_or_default(),
+                is_current: decorated_as_head(parts[3]),
             });
         }
         Ok(logs)
@@ -280,4 +347,12 @@ impl GitService {
         )?;
         Ok(true)
     }
+}
+
+/// Whether a record's `%D` decorations (with only HEAD let through) say HEAD is on it.
+fn decorated_as_head(decorations: &str) -> bool {
+    decorations
+        .split(", ")
+        .map(str::trim)
+        .any(|decoration| decoration == "HEAD" || decoration.starts_with("HEAD -> "))
 }
