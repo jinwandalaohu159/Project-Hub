@@ -54,10 +54,9 @@ async function loadFile(path: string) {
       import("@tauri-apps/plugin-fs"),
       ensureMonaco(),
     ]);
-    const content = await readTextFile(path);
+    const [content, lang] = await Promise.all([readTextFile(path), languageForPath(path)]);
 
     if (editor) {
-      const lang = languageForPath(path);
       editor.getModel()?.dispose();
       const model = monaco.editor.createModel(content, lang);
       editor.setModel(model);

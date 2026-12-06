@@ -1,22 +1,29 @@
 import type * as Monaco from "monaco-editor";
+import type { CodeLanguages } from "./highlight";
 
 /** Monaco is large: it is loaded on first use, once. */
 let monacoPromise: Promise<typeof Monaco> | null = null;
+let languagesPromise: Promise<CodeLanguages> | null = null;
 
 export function loadMonaco(): Promise<typeof Monaco> {
   monacoPromise ??= import("monaco-editor");
   return monacoPromise;
 }
 
-const LANGUAGES: Record<string, string> = {
-  ts: "typescript", tsx: "typescript", js: "javascript", jsx: "javascript",
-  vue: "html", rs: "rust", py: "python", json: "json", md: "markdown",
-  css: "css", html: "html", toml: "ini", yaml: "yaml", yml: "yaml",
-  xml: "xml", sql: "sql", sh: "shell", bash: "shell",
-};
-
-/** Monaco language for a file, by extension. */
-export function languageForPath(path: string): string {
-  const ext = path.split(".").pop()?.toLowerCase() ?? "";
-  return LANGUAGES[ext] ?? "plaintext";
+/**
+ * The Monaco language for a file, by its name, with its coloring ready: create the model only
+ * after this resolves. "plaintext" when the language is unknown.
+ */
+export async function languageForPath(path: string): Promise<string> {
+  languagesPromise ??= (async () => {
+    const [monaco, { CodeLanguages }] = await Promise.all([loadMonaco(), import("./highlight")]);
+    return new CodeLanguages(monaco);
+  })();
+  try {
+    return await (await languagesPromise).prepare(path);
+  } catch {
+    // Without the grammar list (a failed chunk load), files still open, uncolored.
+    languagesPromise = null;
+    return "plaintext";
+  }
 }

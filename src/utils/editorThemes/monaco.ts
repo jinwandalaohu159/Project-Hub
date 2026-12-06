@@ -21,18 +21,47 @@ const TOKEN_SCOPES: Record<TokenRole, string[]> = {
   tag: ["tag"],
   attributeName: ["attribute.name"],
   attributeValue: ["attribute.value"],
-  key: ["string.key.json"],
+  key: ["key", "string.key.json"],
 };
+
+/** The Monaco token a role is colored by; tokenizers that know roles (see utils/highlight) emit it. */
+export function monacoTokenFor(role: TokenRole): string {
+  return TOKEN_SCOPES[role][0];
+}
 
 /** Adds an alpha channel to a #rrggbb color; colors that already have one are kept. */
 function withAlpha(color: string, alpha: string) {
   return color.length === 7 ? `${color}${alpha}` : color;
 }
 
+/**
+ * A role a palette leaves out takes the color of a close one it has, rather than Monaco's own
+ * default for it (VS blues, foreign to e.g. the warm themes).
+ */
+const ROLE_FALLBACKS: Partial<Record<TokenRole, TokenRole>> = {
+  escape: "string",
+  regexp: "string",
+  attributeValue: "string",
+  constant: "variable",
+  key: "variable",
+  attributeName: "variable",
+  operator: "delimiter",
+  tag: "keyword",
+};
+
+/** Each role's color in `palette`, with fallbacks for roles it leaves out. */
+function roleColors(palette: EditorTheme["palette"]): [TokenRole, string][] {
+  return (Object.keys(TOKEN_SCOPES) as TokenRole[]).flatMap((role) => {
+    const fallback = ROLE_FALLBACKS[role];
+    const color = palette.tokens[role] ?? (fallback ? palette.tokens[fallback] : undefined);
+    return color ? [[role, color] as [TokenRole, string]] : [];
+  });
+}
+
 export function toMonacoTheme(theme: EditorTheme): Monaco.editor.IStandaloneThemeData {
   const { palette } = theme;
   const rules: Monaco.editor.ITokenThemeRule[] = [];
-  for (const [role, color] of Object.entries(palette.tokens) as [TokenRole, string][]) {
+  for (const [role, color] of roleColors(palette)) {
     const fontStyle = role === "comment" && palette.italicComments ? "italic" : undefined;
     for (const token of TOKEN_SCOPES[role]) {
       rules.push({ token, foreground: color.replace("#", ""), ...(fontStyle ? { fontStyle } : {}) });

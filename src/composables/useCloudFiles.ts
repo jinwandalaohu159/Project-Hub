@@ -114,8 +114,8 @@ export function useCloudFiles() {
   /** What the content panel shows for `entry`: its text, or why there is none. */
   async function readForDisplay(entry: CloudTreeEntry): Promise<{ text: string; language: string }> {
     try {
-      const file = await readFile(entry);
-      if (file.text !== null) return { text: file.text, language: languageForPath(entry.path) };
+      const [file, language] = await Promise.all([readFile(entry), languageForPath(entry.path)]);
+      if (file.text !== null) return { text: file.text, language };
       return { text: t(file.too_large ? "cloudFileTooLarge" : "cloudBinaryFile"), language: "plaintext" };
     } catch (error) {
       return { text: t("cloudFileFailed", { error: errorText(error, t) }), language: "plaintext" };
