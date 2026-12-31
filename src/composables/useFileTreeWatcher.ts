@@ -1,5 +1,5 @@
 import { onBeforeUnmount, watch } from "vue";
-import { useDiskWatch } from "./useDiskWatch";
+import { createCoalescedRuns } from "../utils/coalescedRuns";
 import { useProjectEvents } from "./useProjectEvents";
 
 interface WatcherOptions {
@@ -9,54 +9,32 @@ interface WatcherOptions {
   isBusy: () => boolean;
 }
 
-/** How often the tree looks again on its own: rarely while the folder is watched. */
-const POLL_WATCHED_MS = 30000;
-const POLL_UNWATCHED_MS = 5000;
-
-/**
- * Keeps the file tree in step with the disk: it refreshes when the project's files change (see
- * useDiskWatch), and a poll catches anything missed.
- */
+/** Keeps the file tree in step with the disk: it refreshes when told that files changed (see useDiskWatch). */
 export function useFileTreeWatcher(options: WatcherOptions) {
   const { diskChangeToken } = useProjectEvents();
-  const { watching } = useDiskWatch();
-  let running = false;
+  const run = createCoalescedRuns();
   let refreshTimer: ReturnType<typeof setTimeout> | null = null;
-  let pollTimer: ReturnType<typeof setInterval> | null = null;
-  let isRefreshing = false;
   let suppressRefreshUntil = 0;
 
-  function clearTimers() {
-    if (refreshTimer) {
-      clearTimeout(refreshTimer);
-      refreshTimer = null;
-    }
-    if (pollTimer) {
-      clearInterval(pollTimer);
-      pollTimer = null;
-    }
+  function cancelScheduled() {
+    if (refreshTimer) clearTimeout(refreshTimer);
+    refreshTimer = null;
   }
 
   /** `force` ignores a running suppression (see `suppressFor`), e.g. for a manual refresh. */
   async function refreshNow(force = false) {
     if (options.isBusy()) return;
     if (!force && Date.now() < suppressRefreshUntil) return;
-    if (isRefreshing) return;
-    isRefreshing = true;
-    try {
-      await options.refresh();
-    } finally {
-      isRefreshing = false;
-    }
+    await run("tree", options.refresh);
   }
 
+  /** After `delay`, or once a suppression is over: a change reported meanwhile is only put off. */
   function scheduleRefresh(delay = 150) {
-    if (options.isBusy()) return;
-    if (Date.now() < suppressRefreshUntil) return;
-    if (refreshTimer) clearTimeout(refreshTimer);
+    cancelScheduled();
     refreshTimer = setTimeout(() => {
-      refreshNow();
-    }, delay);
+      refreshTimer = null;
+      void refreshNow();
+    }, Math.max(delay, suppressRefreshUntil - Date.now()));
   }
 
   /** Holds off automatic refreshes, e.g. while the tree already shows a move the disk may lag on. */
@@ -64,35 +42,9 @@ export function useFileTreeWatcher(options: WatcherOptions) {
     suppressRefreshUntil = Date.now() + ms;
   }
 
-  function startPolling() {
-    if (pollTimer) clearInterval(pollTimer);
-    pollTimer = setInterval(() => {
-      if (document.visibilityState === "visible") {
-        scheduleRefresh(0);
-      }
-    }, watching.value ? POLL_WATCHED_MS : POLL_UNWATCHED_MS);
-  }
+  watch(diskChangeToken, () => scheduleRefresh(0));
 
-  /** Follows the open project; call again after switching. */
-  function start() {
-    running = true;
-    clearTimers();
-    startPolling();
-  }
+  onBeforeUnmount(cancelScheduled);
 
-  function stop() {
-    running = false;
-    clearTimers();
-  }
-
-  watch(watching, () => {
-    if (running) startPolling();
-  });
-  watch(diskChangeToken, () => {
-    if (running) scheduleRefresh(0);
-  });
-
-  onBeforeUnmount(stop);
-
-  return { start, stop, refreshNow, scheduleRefresh, suppressFor };
+  return { refreshNow, scheduleRefresh, suppressFor };
 }

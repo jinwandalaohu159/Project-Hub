@@ -66,7 +66,7 @@ fn write_commit_graph(repo: &str) {
     run_background_git(repo, &["commit-graph", "write", "--reachable", "--split"]);
 }
 
-fn repo_key(repo_path: &str) -> String {
+pub(crate) fn repo_key(repo_path: &str) -> String {
     repo_path.replace('\\', "/").trim_end_matches('/').to_lowercase()
 }
 

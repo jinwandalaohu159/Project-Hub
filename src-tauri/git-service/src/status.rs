@@ -8,10 +8,12 @@
 #[cfg(windows)]
 use crate::command::hidden_command;
 use crate::default_ignores::hides_folder;
+use crate::stat_cache::{note_check, take_refresh_due};
 use crate::{FileDiff, FileStatus, GitService, StatusSummary};
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 pub(crate) const KEEP_FILE_NAME: &str = ".project-hub-keep";
 
@@ -143,7 +145,9 @@ impl GitService {
     /// [`Self::git_status`] with git's own paths: a folder's marker file rather than the folder.
     fn raw_git_status(&self, repo_path: &str) -> Result<(Vec<FileDiff>, HashSet<String>), String> {
         self.ensure_default_ignores(repo_path)?;
-        let output = self.run_git(
+        let refresh: &[(&str, &str)] = if take_refresh_due(repo_path) { &[("GIT_OPTIONAL_LOCKS", "1")] } else { &[] };
+        let started = Instant::now();
+        let output = self.run_git_with_env(
             repo_path,
             &[
                 "status",
@@ -155,7 +159,9 @@ impl GitService {
                 // Names ignored folders (even empty ones) without listing what is inside them.
                 "--ignored=matching",
             ],
+            refresh,
         )?;
+        note_check(repo_path, started.elapsed());
         Ok((parse_porcelain_z(&output), parse_ignored_dirs(&output)))
     }
 

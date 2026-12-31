@@ -2,23 +2,23 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useProjectStore } from "../composables/useProjectStore";
 import { useI18n } from "../composables/useI18n";
-import { watch, ref, onMounted, onBeforeUnmount, computed } from "vue";
+import { watch, ref, computed } from "vue";
 import { useProjectEvents } from "../composables/useProjectEvents";
 import { useAppLog } from "../composables/useAppLog";
 import { useToast } from "../composables/useToast";
 import { usePersistentRef, clamp } from "../composables/usePersistentRef";
 import { errorText } from "../utils/errors";
 import { changeDisplayPath } from "../utils/path";
-import type { RepoState, SaveOutcome, StatusSummary } from "../types";
+import type { SaveOutcome, StatusSummary } from "../types";
 import { Save } from "lucide-vue-next";
 import SaveVersionDialog from "./SaveVersionDialog.vue";
 import { useProjectData } from "../composables/useProjectData";
+import { createCoalescedRuns } from "../utils/coalescedRuns";
 import { changeSelectionFor } from "../composables/useChangeSelection";
 import PanelResizer from "./PanelResizer.vue";
 import FileStatusChip from "./FileStatusChip.vue";
 
 const STATUS_DISPLAY_LIMIT = 200;
-const STATUS_POLL_INTERVAL_MS = 5000;
 const DEFAULT_LIST_HEIGHT = 120;
 
 const { selectedProject, branches, loadBranches } = useProjectStore();
@@ -26,7 +26,6 @@ const { t } = useI18n();
 const {
   workingTreeRefreshToken,
   notifyVersionSaved,
-  notifyVersionContextChanged,
   setWorkingTreeChangeCount,
 } = useProjectEvents();
 const { logOperation } = useAppLog();
@@ -39,11 +38,10 @@ const totalChanges = computed(() => status.data.value.total);
 const truncatedChanges = computed(() => status.data.value.truncated);
 const showSaveDialog = ref(false);
 const saving = ref(false);
-const statusInFlight = ref(false);
 const listHeight = usePersistentRef("changes-list-height", DEFAULT_LIST_HEIGHT);
-let statusPollTimer: ReturnType<typeof setInterval> | null = null;
-let statusRequestId = 0;
-let lastRepoState: string | null = null;
+const statusLoads = createCoalescedRuns();
+/** The project being saved; the save itself reads its changes again at the end. */
+let savingProjectId: string | null = null;
 
 const currentBranch = computed(() => branches.value.find((branch) => branch.is_current)?.name ?? "");
 
@@ -60,78 +58,38 @@ function toggleAll() {
 
 watch(totalChanges, setWorkingTreeChangeCount, { immediate: true });
 
-async function loadStatus(options: { force?: boolean } = {}) {
-  if ((statusInFlight.value || saving.value) && !options.force) return;
-
-  const requestId = ++statusRequestId;
+async function loadStatus() {
   const project = selectedProject.value;
   if (!project || project.missing) {
     status.clear();
-    statusInFlight.value = false;
     return;
   }
   status.restore(project.id);
-
-  statusInFlight.value = true;
-  try {
-    const summary = await invoke<StatusSummary>("get_git_status_summary", {
-      repoPath: project.path,
-      limit: STATUS_DISPLAY_LIMIT,
-    });
-    if (requestId !== statusRequestId) return;
-    status.update(project.id, summary);
-    // Saved or undone meanwhile: a change no longer listed is no longer ticked or unticked. Only
-    // after a successful read: a failed one must not wipe out what the user unticked.
-    changeSelectionFor(project.id).keepListed(summary.files.map((file) => file.path));
-  } catch {
-    if (requestId !== statusRequestId) return;
-    status.show(project.id, noChanges());
-  } finally {
-    if (requestId === statusRequestId) {
-      statusInFlight.value = false;
+  if (savingProjectId === project.id) return;
+  await statusLoads(project.id, async () => {
+    const onScreen = () => selectedProject.value?.id === project.id;
+    try {
+      const summary = await invoke<StatusSummary>("get_git_status_summary", {
+        repoPath: project.path,
+        limit: STATUS_DISPLAY_LIMIT,
+      });
+      // Read before the save now running: outdated.
+      if (savingProjectId === project.id) return;
+      if (!onScreen()) {
+        status.remember(project.id, summary);
+        return;
+      }
+      status.update(project.id, summary);
+      // Saved or undone meanwhile: a change no longer listed is no longer ticked or unticked. Only
+      // after a successful read: a failed one must not wipe out what the user unticked.
+      changeSelectionFor(project.id).keepListed(summary.files.map((file) => file.path));
+    } catch {
+      if (onScreen()) status.show(project.id, noChanges());
     }
-  }
+  });
 }
 
-/** Notices saves or switches done outside the app (agents via MCP, terminals). */
-async function checkRepoState() {
-  const project = selectedProject.value;
-  if (!project || project.missing || saving.value) return;
-  try {
-    const state = await invoke<RepoState>("get_repo_state", { repoPath: project.path });
-    const fingerprint = `${project.id}|${state.branch}|${state.head}|${state.draft ?? ""}`;
-    if (lastRepoState !== null && fingerprint !== lastRepoState) {
-      await loadBranches();
-      notifyVersionContextChanged();
-    }
-    lastRepoState = fingerprint;
-  } catch {
-    // Status polling already surfaces broken repositories.
-  }
-}
-
-watch(selectedProject, () => {
-  lastRepoState = null;
-  checkRepoState();
-});
-watch([selectedProject, workingTreeRefreshToken], () => loadStatus({ force: true }), { immediate: true });
-
-onMounted(() => {
-  checkRepoState();
-  statusPollTimer = setInterval(() => {
-    if (document.visibilityState === "visible") {
-      loadStatus();
-      checkRepoState();
-    }
-  }, STATUS_POLL_INTERVAL_MS);
-});
-
-onBeforeUnmount(() => {
-  if (statusPollTimer) {
-    clearInterval(statusPollTimer);
-    statusPollTimer = null;
-  }
-});
+watch([selectedProject, workingTreeRefreshToken], () => void loadStatus(), { immediate: true });
 
 async function saveVersion(input: { title: string; description: string }) {
   const project = selectedProject.value;
@@ -141,8 +99,7 @@ async function saveVersion(input: { title: string; description: string }) {
   const message = input.description ? `${title}\n\n${input.description}` : title;
   const selected = changeSelectionFor(project.id);
   saving.value = true;
-  statusRequestId += 1;
-  statusInFlight.value = false;
+  savingProjectId = project.id;
 
   try {
     const outcome = await invoke<SaveOutcome>("git_save_version", {
@@ -165,9 +122,8 @@ async function saveVersion(input: { title: string; description: string }) {
     toast.error(errorText(error, t, "saveFailed"));
   } finally {
     saving.value = false;
-    lastRepoState = null;
-    await loadStatus({ force: true });
-    checkRepoState();
+    savingProjectId = null;
+    await loadStatus();
   }
 }
 

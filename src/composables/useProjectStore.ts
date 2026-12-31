@@ -9,6 +9,7 @@ import { useAppLog } from "./useAppLog";
 import { useToast } from "./useToast";
 import { errorText } from "../utils/errors";
 import { useProjectData } from "./useProjectData";
+import { createCoalescedRuns } from "../utils/coalescedRuns";
 
 const projects = ref<Project[]>([]);
 const selectedProjectId = ref<string | null>(null);
@@ -16,6 +17,7 @@ const selectedProjectId = ref<string | null>(null);
 const versions = useProjectData<Branch[]>("versions", () => []);
 const branches = versions.data;
 const branchesProjectId = versions.projectId;
+const branchLoads = createCoalescedRuns();
 const loading = ref(false);
 const switching = ref(false);
 
@@ -88,6 +90,10 @@ export function useProjectStore() {
       versions.show(project?.id ?? null, []);
       return;
     }
+    await branchLoads(project.id, () => readBranches(project));
+  }
+
+  async function readBranches(project: Project) {
     try {
       let list = project.is_git_repo ? await invoke<Branch[]>("get_branches", { repoPath: project.path }) : [];
       if (list.length === 0) {

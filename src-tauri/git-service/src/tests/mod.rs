@@ -6,6 +6,7 @@ use std::path::Path;
 use std::process::Command;
 
 mod branches;
+mod bulk_store;
 mod draft;
 mod history;
 mod ignore;

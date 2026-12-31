@@ -11,7 +11,7 @@ import { useCloudMode } from './composables/useCloudMode'
 import { useCloudFiles } from './composables/useCloudFiles'
 import { useCloudImport } from './composables/useCloudImport'
 import ProjectPanel from './components/ProjectPanel.vue'
-import FileTree from './components/FileTree.vue'
+import FileTree from './components/file-tree/FileTree.vue'
 import CloudFileTree from './components/cloud/CloudFileTree.vue'
 import CodeViewer from './components/CodeViewer.vue'
 import PanelResizer from './components/PanelResizer.vue'
@@ -20,6 +20,7 @@ import SettingsOverlay from './components/SettingsOverlay.vue'
 import GuideHost from './components/guide/GuideHost.vue'
 import ToastHost from './components/ToastHost.vue'
 import ConfirmHost from './components/ConfirmHost.vue'
+import TextMenuHost from './components/TextMenuHost.vue'
 import GithubLoginDialog from './components/GithubLoginDialog.vue'
 import UpdateBanner from './components/UpdateBanner.vue'
 import UpdateDialog from './components/UpdateDialog.vue'
@@ -203,6 +204,7 @@ onUnmounted(() => {
     </Transition>
 
     <ConfirmHost />
+    <TextMenuHost />
     <GithubLoginDialog />
     <ToastHost />
   </div>

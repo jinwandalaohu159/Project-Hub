@@ -10,6 +10,7 @@ import { useToast } from "./useToast";
 import { useAppLog } from "./useAppLog";
 import { useI18n } from "./useI18n";
 import { errorText, isErrorCode } from "../utils/errors";
+import { createCoalescedRuns } from "../utils/coalescedRuns";
 import type { PullOutcome, SyncState } from "../types";
 
 /** The cloud is asked again at most this often per project, unless the user asks. */
@@ -24,6 +25,7 @@ const resolving = ref<"cloud" | "mine" | null>(null);
 /** One cloud action at a time: they all move the same branch. */
 const busy = computed(() => uploading.value || downloading.value || resolving.value !== null);
 const lastFetched = new Map<string, number>();
+const refreshes = createCoalescedRuns();
 let started = false;
 
 export function isGithubUrl(url: string | null | undefined) {
@@ -61,12 +63,10 @@ export function useCloudSync() {
       sync.value = null;
       return;
     }
-    try {
-      const state = await invoke<SyncState>("get_sync_state", { repoPath: project.path });
+    await refreshes(project.id, async () => {
+      const state = await invoke<SyncState>("get_sync_state", { repoPath: project.path }).catch(() => null);
       if (project.id === selectedProject.value?.id) sync.value = state;
-    } catch {
-      sync.value = null;
-    }
+    });
   }
 
   /** Asks the cloud what it has now. Quiet: offline or signed out keeps the last known state. */

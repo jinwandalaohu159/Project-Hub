@@ -47,15 +47,13 @@ impl GitService {
 
     pub fn add_all(&self, repo_path: &str) -> Result<(), String> {
         self.ensure_default_ignores(repo_path)?;
-        self.run_git(repo_path, &["add", "--all"])?;
-        Ok(())
+        self.stage(repo_path, &[], None)
     }
 
     pub(crate) fn add_all_with_empty_dir_markers(&self, repo_path: &str) -> Result<(), String> {
         self.ensure_default_ignores(repo_path)?;
         self.sync_empty_dir_markers(repo_path)?;
-        self.run_git(repo_path, &["add", "--all"])?;
-        Ok(())
+        self.stage(repo_path, &[], None)
     }
 
     pub fn unstage_files(&self, repo_path: &str, paths: &[&str]) -> Result<(), String> {
@@ -138,7 +136,7 @@ impl GitService {
                 let picked = self.pick_changes(repo_path, paths)?;
                 // Only the picked changes are staged, whatever was staged before.
                 self.unstage(repo_path, None)?;
-                self.with_pathspecs(repo_path, &["add", "--all"], &picked.pathspecs)?;
+                self.stage(repo_path, &[], Some(&picked.pathspecs))?;
                 picked.unmatched
             }
             SaveScope::Except(paths) => {
@@ -146,7 +144,7 @@ impl GitService {
                 self.sync_empty_dir_markers(repo_path)?;
                 // Picked before staging: git lists a new folder as one entry only while it is unstaged.
                 let picked = self.pick_changes(repo_path, paths)?;
-                self.run_git(repo_path, &["add", "--all"])?;
+                self.stage(repo_path, &[], None)?;
                 self.unstage(repo_path, Some(&picked.pathspecs))?;
                 picked.unmatched
             }
@@ -179,7 +177,7 @@ impl GitService {
     }
 
     /// Runs `args` on exactly the paths `pathspecs` lists, however many and whatever their names.
-    fn with_pathspecs(&self, repo_path: &str, args: &[&str], pathspecs: &[String]) -> Result<(), String> {
+    pub(crate) fn with_pathspecs(&self, repo_path: &str, args: &[&str], pathspecs: &[String]) -> Result<(), String> {
         if pathspecs.is_empty() {
             return Ok(());
         }

@@ -1,27 +1,27 @@
 <script setup lang="ts">
-import { useFileStore } from "../composables/useFileStore";
-import type { FileNode } from "../composables/useFileStore";
-import type { Project } from "../types";
-import { useProjectStore } from "../composables/useProjectStore";
-import { useI18n } from "../composables/useI18n";
-import { useProjectEvents } from "../composables/useProjectEvents";
-import { useConfirm } from "../composables/useConfirm";
-import { useToast } from "../composables/useToast";
-import { useFileTreeDrag } from "../composables/useFileTreeDrag";
-import { useFileTreeWatcher } from "../composables/useFileTreeWatcher";
-import { useIgnoreRules } from "../composables/useIgnoreRules";
-import { useCodePanel } from "../composables/useCodePanel";
-import { errorText } from "../utils/errors";
-import { dirname, isChildPath, replacePathPrefix } from "../utils/path";
-import { findNode, moveNode, removeNode } from "../utils/fileTree";
-import { ignoreRuleFor } from "../utils/ignoreRules";
+import { useFileStore } from "../../composables/useFileStore";
+import type { FileNode } from "../../composables/useFileStore";
+import type { Project } from "../../types";
+import { useProjectStore } from "../../composables/useProjectStore";
+import { useI18n } from "../../composables/useI18n";
+import { useProjectEvents } from "../../composables/useProjectEvents";
+import { useConfirm } from "../../composables/useConfirm";
+import { useToast } from "../../composables/useToast";
+import { useFileTreeDrag } from "../../composables/useFileTreeDrag";
+import { useFileTreeWatcher } from "../../composables/useFileTreeWatcher";
+import { useIgnoreRules } from "../../composables/useIgnoreRules";
+import { useCodePanel } from "../../composables/useCodePanel";
+import { errorText } from "../../utils/errors";
+import { dirname, isChildPath, replacePathPrefix } from "../../utils/path";
+import { findNode, moveNode, removeNode } from "../../utils/fileTree";
+import { ignoreRuleFor } from "../../utils/ignoreRules";
 import { watch, ref } from "vue";
-import FileTreeNode from "./FileTreeNode.vue";
-import Tooltip from "./Tooltip.vue";
-import ContextMenu from "./ContextMenu.vue";
-import NamePromptDialog from "./NamePromptDialog.vue";
-import IgnoreRulesDialog from "./IgnoreRulesDialog.vue";
-import OpenWithButton from "./openers/OpenWithButton.vue";
+import FileTreeList from "./FileTreeList.vue";
+import Tooltip from "../Tooltip.vue";
+import ContextMenu from "../ContextMenu.vue";
+import NamePromptDialog from "../NamePromptDialog.vue";
+import IgnoreRulesDialog from "../IgnoreRulesDialog.vue";
+import OpenWithButton from "../openers/OpenWithButton.vue";
 import { EyeOff, FilePlus, FolderPlus, RefreshCw } from "lucide-vue-next";
 
 const {
@@ -74,8 +74,6 @@ const {
 });
 
 const {
-  start: startWatchingFileTree,
-  stop: stopWatchingFileTree,
   refreshNow: refreshVisibleTree,
   scheduleRefresh,
   suppressFor: suppressRefreshFor,
@@ -163,11 +161,6 @@ watch(selectedProject, (project, previous) => {
   expandedDirs.value.clear();
   activeNodePath.value = null;
   draggingNode.value = null;
-  if (project) {
-    startWatchingFileTree();
-  } else {
-    stopWatchingFileTree();
-  }
 }, { immediate: true });
 
 async function toggleDir(path: string) {
@@ -293,7 +286,7 @@ async function dropNodeIntoDirectory(targetDirectoryPath: string, sourcePath: st
   await runFileOperation(async () => {
     const newPath = await movePath(sourcePath, targetDirectoryPath);
     // The tree already shows the move; a refresh racing the disk could briefly undo it.
-    suppressRefreshFor(12000);
+    suppressRefreshFor(1500);
     moveNodeInMemory(sourcePath, targetDirectoryPath, newPath);
     replaceExpandedPath(sourcePath, newPath);
     if (activeNodePath.value) {
@@ -406,17 +399,14 @@ function closeContextMenu() {
         class="swap-in transition-opacity"
         :class="{ 'opacity-50 pointer-events-none': fileTreeStale }"
       >
-        <FileTreeNode
-          v-for="node in fileTree"
-          :key="node.path"
-          :node="node"
-          :depth="0"
+        <FileTreeList
+          :nodes="fileTree"
+          :expanded-dirs="expandedDirs"
+          :scroller="fileTreeBody"
           :selected-path="selectedFilePath"
           :active-path="activeNodePath"
-          :dragging-path="draggingNode?.path ?? null"
-          :drag-target-path="dragTargetPath"
+          :drop-path="dragTargetPath"
           :suppress-click="suppressNodeClick"
-          :expanded-dirs="expandedDirs"
           @toggle-dir="toggleDir"
           @select-file="selectFileNode"
           @open-file="openFileNode"

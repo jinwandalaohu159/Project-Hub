@@ -2,10 +2,11 @@
 
 use crate::head::Head;
 use crate::history::LOG_FIELD_SEP;
-use crate::refs::{archive_prefix, draft_ref, unique_suffix, DRAFT_ARCHIVE_KEEP};
+use crate::refs::{archive_prefix, draft_ref, unique_suffix, DRAFT_ARCHIVE_KEEP, DRAFT_REF_PREFIX};
 use crate::{DraftInfo, GitService, RepoState, RestoreOutcome};
 use chrono::{DateTime, Utc};
 use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 
 impl GitService {
@@ -69,7 +70,7 @@ impl GitService {
             } else {
                 self.run_git_with_env(repo_path, &["read-tree", "HEAD"], &envs)?;
             }
-            self.run_git_with_env(repo_path, &["add", "--all"], &envs)?;
+            self.stage(repo_path, &envs, None)?;
             for chunk in forced.chunks(100) {
                 let mut args = vec!["add", "-f", "--"];
                 args.extend(chunk.iter().map(String::as_str));
@@ -239,7 +240,7 @@ impl GitService {
         self.preserve_head_and(repo_path, &branch, &base)?;
         self.run_git(repo_path, &["reset", "--hard", &base])?;
         self.run_git(repo_path, &["clean", "-fd"])?;
-        self.run_git(repo_path, &["restore", "--source", &draft, "--worktree", "--", "."])?;
+        self.write_as_unsaved(repo_path, &draft)?;
 
         self.archive_commit(repo_path, &branch, &draft)?;
         match &current_snapshot {
@@ -255,6 +256,14 @@ impl GitService {
         })
     }
 
+    /// Makes the files on disk those of `commit` while the current record stays: the difference shows
+    /// as unsaved changes. The working tree must be clean.
+    pub(crate) fn write_as_unsaved(&self, repo_path: &str, commit: &str) -> Result<(), String> {
+        self.run_git(repo_path, &["read-tree", "--reset", "-u", commit])?;
+        self.run_git(repo_path, &["reset", "-q"])?;
+        Ok(())
+    }
+
     pub fn discard_draft(&self, repo_path: &str) -> Result<(), String> {
         lock_repo!(repo_path);
         let branch = self.require_current_branch(repo_path)?;
@@ -268,34 +277,32 @@ impl GitService {
 
     /// Cheap fingerprint used by the UI to notice changes made outside the app (agents, terminals).
     pub fn get_repo_state(&self, repo_path: &str) -> Result<RepoState, String> {
-        match self.read_head(repo_path) {
-            Some(Head::Detached(head)) => {
-                return Ok(RepoState { branch: String::new(), head, draft: None });
-            }
-            Some(Head::Branch(branch)) => {
-                // The version's latest record and its draft, in one call.
-                let (branch_ref, draft_ref) = (format!("refs/heads/{branch}"), draft_ref(&branch));
-                let mut tips = self.ref_tips(repo_path, &[&branch_ref, &draft_ref])?;
-                return Ok(RepoState {
-                    head: tips.remove(&branch_ref).unwrap_or_default(),
-                    draft: tips.remove(&draft_ref),
-                    branch,
-                });
-            }
-            None => {}
-        }
-        let branch = self.get_current_branch(repo_path)?;
-        let head = self
-            .run_git(repo_path, &["rev-parse", "-q", "--verify", "HEAD"])
-            .unwrap_or_default()
-            .trim()
-            .to_string();
-        let draft = if branch.is_empty() {
-            None
-        } else {
-            self.resolve_commit(repo_path, &draft_ref(&branch))
+        // Every version and draft in one call, so one that was added, moved or removed shows too.
+        let refs = self.run_git(
+            repo_path,
+            &["for-each-ref", "--format=%(refname)%09%(objectname)", "refs/heads", "refs/remotes", DRAFT_REF_PREFIX],
+        )?;
+        let tip = |name: &str| {
+            refs.lines()
+                .filter_map(|line| line.split_once('\t'))
+                .find(|(refname, _)| *refname == name)
+                .map(|(_, hash)| hash.trim().to_string())
         };
-        Ok(RepoState { branch, head, draft })
+        let on_branch = |branch: String| {
+            let head = tip(&format!("refs/heads/{branch}")).unwrap_or_default();
+            (head, tip(&draft_ref(&branch)), branch)
+        };
+        let (head, draft, branch) = match self.read_head(repo_path) {
+            Some(Head::Detached(head)) => (head, None, String::new()),
+            Some(Head::Branch(branch)) => on_branch(branch),
+            None => match self.get_current_branch(repo_path)? {
+                branch if branch.is_empty() => (self.resolve_commit(repo_path, "HEAD").unwrap_or_default(), None, branch),
+                branch => on_branch(branch),
+            },
+        };
+        let mut hasher = DefaultHasher::new();
+        refs.hash(&mut hasher);
+        Ok(RepoState { branch, head, draft, refs: format!("{:016x}", hasher.finish()) })
     }
 
     /// Patch of every unsaved change, including new files, truncated to `max_bytes`.

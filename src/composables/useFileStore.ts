@@ -1,7 +1,7 @@
 import { computed, ref } from "vue";
 import type { Project } from "../types";
 import { basename, dirname, isChildPath, joinPath, pathDepth, replacePathPrefix, samePath } from "../utils/path";
-import { findNode } from "../utils/fileTree";
+import { compareEntries, findNode } from "../utils/fileTree";
 import { useProjectData } from "./useProjectData";
 import { useProjectFolders } from "./useProjectFolders";
 
@@ -117,30 +117,20 @@ export function useFileStore() {
 
   async function readDirEntries(dirPath: string): Promise<FileNode[]> {
     const { readDir: tauriReadDir } = await import("@tauri-apps/plugin-fs");
-    const entries = await tauriReadDir(dirPath);
     const nodes: FileNode[] = [];
-
-    const sorted = [...entries].sort((a, b) => {
-      if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
-      return a.name.localeCompare(b.name);
-    });
-
-    for (const entry of sorted) {
+    for (const entry of await tauriReadDir(dirPath)) {
       if (IGNORED_DIRS.has(entry.name)) continue;
       if (!entry.isDirectory && IGNORED_FILES.has(entry.name)) continue;
-
-      const fullPath = `${dirPath}/${entry.name}`;
-      const node: FileNode = {
+      nodes.push({
         name: entry.name,
-        path: fullPath,
+        path: `${dirPath}/${entry.name}`,
         is_dir: entry.isDirectory,
         children: [],
         is_loaded: !entry.isDirectory,
         is_loading: false,
-      };
-
-      nodes.push(node);
+      });
     }
+    nodes.sort(compareEntries);
     return nodes;
   }
 
@@ -149,7 +139,7 @@ export function useFileStore() {
     if (!node || !node.is_dir || node.is_loading) return;
     node.is_loading = true;
     try {
-      await mergeDirectoryEntries(path, node.children);
+      node.children = mergeEntries(node.children, await readDirEntries(path));
       node.is_loaded = true;
     } catch {
       node.children = [];
@@ -164,38 +154,38 @@ export function useFileStore() {
     if (!project) return;
 
     fileTreeError.value = null;
+    const folders = [...expandedDirs].sort((a, b) => pathDepth(a) - pathDepth(b));
+    // Read side by side; an open folder that is gone reads as null.
+    const reading = folders.map((dir) => readDirEntries(dir).catch(() => null));
+    let topLevel: FileNode[];
     try {
-      await mergeDirectoryEntries(project.path, fileTree.value);
-      fileTree.value = [...fileTree.value];
+      topLevel = await readDirEntries(project.path);
     } catch (error) {
-      if (await folderGone(project)) return;
+      if (currentProject.value?.id !== project.id || (await folderGone(project))) return;
       fileTreeError.value = error instanceof Error ? error.message : String(error);
       return;
     }
+    const contents = await Promise.all(reading);
+    // Switched meanwhile: the tree on screen is another project's.
+    if (currentProject.value?.path !== project.path || fileTreeProjectId.value !== project.id) return;
 
-    const dirs = [...expandedDirs].sort((a, b) => pathDepth(a) - pathDepth(b));
-    for (const dir of dirs) {
-      await loadDirectory(dir);
-    }
+    fileTree.value = mergeEntries(fileTree.value, topLevel);
+    folders.forEach((dir, i) => {
+      const node = findNode(fileTree.value, dir);
+      if (!node?.is_dir) return;
+      const entries = contents[i];
+      node.children = entries ? mergeEntries(node.children, entries) : [];
+      node.is_loaded = entries !== null;
+    });
   }
 
-  async function mergeDirectoryEntries(dirPath: string, targetNodes: FileNode[]) {
-    const freshNodes = await readDirEntries(dirPath);
-    const existingByPath = new Map(targetNodes.map((node) => [node.path, node]));
-    const merged = freshNodes.map((freshNode) => {
-      const existingNode = existingByPath.get(freshNode.path);
-      if (!existingNode) return freshNode;
-
-      existingNode.name = freshNode.name;
-      existingNode.is_dir = freshNode.is_dir;
-      if (!freshNode.is_dir) {
-        existingNode.children = [];
-        existingNode.is_loaded = true;
-      }
-      return existingNode;
+  /** `fresh`, with the nodes already shown kept as they are (their open subfolders included). */
+  function mergeEntries(shown: FileNode[], fresh: FileNode[]): FileNode[] {
+    const known = new Map(shown.map((node) => [node.path, node]));
+    return fresh.map((entry) => {
+      const node = known.get(entry.path);
+      return node && node.is_dir === entry.is_dir ? node : entry;
     });
-
-    targetNodes.splice(0, targetNodes.length, ...merged);
   }
 
   function selectFile(path: string) {

@@ -31,6 +31,8 @@ pub(crate) fn ensure_main_window(app: &tauri::AppHandle, visible: bool) -> tauri
         .title("Project Hub")
         .inner_size(1200.0, 800.0)
         .min_inner_size(720.0, 480.0)
+        // "Paste" in the app's own text menu, without the web view asking for permission first.
+        .enable_clipboard_access()
         .visible(visible);
 
     // The app draws its own title bar (with settings and debug next to the window buttons).

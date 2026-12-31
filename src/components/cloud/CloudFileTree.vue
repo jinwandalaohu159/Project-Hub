@@ -3,7 +3,7 @@ import { onMounted, ref, watch } from "vue";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Cloud, ExternalLink } from "lucide-vue-next";
 import Tooltip from "../Tooltip.vue";
-import FileTreeNode from "../FileTreeNode.vue";
+import FileTreeList from "../file-tree/FileTreeList.vue";
 import { useCloudRepos } from "../../composables/useCloudRepos";
 import { useCloudView } from "../../composables/useCloudView";
 import { useCloudFiles } from "../../composables/useCloudFiles";
@@ -21,6 +21,7 @@ const { nodes, truncated, treeKey, treeLoading, treeError, selectedFile, loadTre
 const codePanel = useCodePanel();
 const expandedDirs = ref(new Set<string>());
 const activePath = ref<string | null>(null);
+const scroller = ref<HTMLElement | null>(null);
 
 onMounted(() => void loadTree());
 
@@ -76,7 +77,7 @@ function openOnGithub() {
         </button>
       </Tooltip>
     </div>
-    <div class="flex-1 overflow-y-auto p-2">
+    <div ref="scroller" class="flex-1 overflow-y-auto p-2">
       <div v-if="!selectedRepo" class="flex flex-col items-center justify-center py-8 px-3 text-center">
         <span class="font-serif text-[20px] font-semibold text-muted leading-tight">{{ t('selectRepoToViewFiles') }}</span>
       </div>
@@ -92,17 +93,12 @@ function openOnGithub() {
         <span class="font-serif text-[22px] font-semibold text-muted leading-tight">{{ t('emptyProject') }}</span>
       </div>
       <div v-else :key="selectedRepo.full_name" class="swap-in transition-opacity" :class="{ 'opacity-50': treeLoading }">
-        <FileTreeNode
-          v-for="node in nodes"
-          :key="node.path"
-          :node="node"
-          :depth="0"
+        <FileTreeList
+          :nodes="nodes"
+          :expanded-dirs="expandedDirs"
+          :scroller="scroller"
           :selected-path="selectedFile?.path ?? null"
           :active-path="activePath"
-          :dragging-path="null"
-          :drag-target-path="null"
-          :suppress-click="false"
-          :expanded-dirs="expandedDirs"
           @toggle-dir="toggleDir"
           @select-file="selectFile"
           @open-file="openFile"

@@ -81,7 +81,7 @@ impl GitService {
 
         if let Some(draft) = self.resolve_commit(&repo, EXPORT_DRAFT_REF) {
             if was_empty {
-                self.run_git(&repo, &["restore", "--source", &draft, "--worktree", "--", "."])?;
+                self.write_as_unsaved(&repo, &draft)?;
             } else {
                 self.run_git(&repo, &["update-ref", &draft_ref(head_branch), &draft])?;
             }

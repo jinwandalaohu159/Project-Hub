@@ -8,6 +8,24 @@ export interface TreeNode<T extends TreeNode<T>> {
   children: T[];
 }
 
+export interface TreeRow<T> {
+  node: T;
+  depth: number;
+}
+
+/** The tree as the rows on screen, top to bottom: every node whose folders are all open. */
+export function visibleRows<T extends TreeNode<T>>(nodes: T[], openFolders: Set<string>): TreeRow<T>[] {
+  const rows: TreeRow<T>[] = [];
+  const add = (level: T[], depth: number) => {
+    for (const node of level) {
+      rows.push({ node, depth });
+      if (node.is_dir && openFolders.has(node.path)) add(node.children, depth + 1);
+    }
+  };
+  add(nodes, 0);
+  return rows;
+}
+
 export function findNode<T extends TreeNode<T>>(nodes: T[], path: string): T | null {
   for (const node of nodes) {
     if (node.path === path) return node;
@@ -71,10 +89,15 @@ export function updateNodePath<T extends TreeNode<T>>(node: T, oldPath: string, 
   }
 }
 
+// One collator for all: `localeCompare` sets one up per comparison, slow in folders of thousands.
+const names = new Intl.Collator();
+
 /** Folders first, then by name. */
+export function compareEntries(a: { name: string; is_dir: boolean }, b: { name: string; is_dir: boolean }): number {
+  if (a.is_dir !== b.is_dir) return a.is_dir ? -1 : 1;
+  return names.compare(a.name, b.name);
+}
+
 export function sortNodes<T extends TreeNode<T>>(nodes: T[]) {
-  nodes.sort((a, b) => {
-    if (a.is_dir !== b.is_dir) return a.is_dir ? -1 : 1;
-    return a.name.localeCompare(b.name);
-  });
+  nodes.sort(compareEntries);
 }

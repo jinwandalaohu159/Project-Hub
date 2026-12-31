@@ -8,12 +8,13 @@ import { useAppLog } from "../composables/useAppLog";
 import { useConfirm } from "../composables/useConfirm";
 import { useToast } from "../composables/useToast";
 import { errorText } from "../utils/errors";
-import type { CommitEntry, DeleteRecordOutcome, DraftInfo, RestoreOutcome } from "../types";
+import type { CommitEntry, DeleteRecordOutcome, DraftInfo, Project, RestoreOutcome } from "../types";
 import { computed, watch, ref } from "vue";
 import { ChevronRight, FilePen, Loader2, Pencil, RotateCcw, Trash2 } from "lucide-vue-next";
 import { formatRelativeTime } from "../utils/time";
 import { useProjectData } from "../composables/useProjectData";
 import { useHistoryLimit } from "../composables/useHistoryLimit";
+import { createCoalescedRuns } from "../utils/coalescedRuns";
 import RecordEditDialog from "./RecordEditDialog.vue";
 import ContextMenu from "./ContextMenu.vue";
 
@@ -55,6 +56,8 @@ watch(history.projectId, () => {
   if (scroller.value) scroller.value.scrollTop = 0;
 });
 
+const historyLoads = createCoalescedRuns();
+
 async function loadCommits() {
   const project = selectedProject.value;
   if (!project || project.missing) {
@@ -62,13 +65,17 @@ async function loadCommits() {
     return;
   }
   history.restore(project.id);
+  await historyLoads(project.id, () => readHistory(project));
+}
+
+async function readHistory(project: Project) {
+  const limit = historyLimit.value;
   const [log, currentDraft] = await Promise.all([
     // One more than shown tells whether older records exist.
-    invoke<CommitEntry[]>("get_log", { repoPath: project.path, count: historyLimit.value + 1 }).catch(() => []),
+    invoke<CommitEntry[]>("get_log", { repoPath: project.path, count: limit + 1 }).catch(() => []),
     invoke<DraftInfo | null>("get_draft", { repoPath: project.path }).catch(() => null),
   ]);
   if (project.id !== selectedProject.value?.id) return;
-  const limit = historyLimit.value;
   history.update(project.id, { commits: log.slice(0, limit), draft: currentDraft, more: log.length > limit });
 }
 

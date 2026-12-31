@@ -13,6 +13,7 @@ macro_rules! lock_repo {
 }
 
 mod branches;
+mod bulk_store;
 mod bundle;
 mod command;
 mod default_ignores;
@@ -24,6 +25,7 @@ mod ignore;
 mod refs;
 mod remote;
 mod rewrite;
+mod stat_cache;
 mod status;
 mod sync;
 mod tags;
@@ -102,6 +104,8 @@ pub struct RepoState {
     pub branch: String,
     pub head: String,
     pub draft: Option<String>,
+    /// Changes whenever a version, a cloud version or an unsaved version is added, moved or removed.
+    pub refs: String,
 }
 
 /// What [`GitService::ensure_versioned`] had to do to put a folder under version management.

@@ -78,6 +78,15 @@ export interface RepoState {
   branch: string;
   head: string;
   draft: string | null;
+  /** Changes whenever a version, a cloud version or an unsaved version is added, moved or removed. */
+  refs: string;
+}
+
+/** What the app reports about the watched folder (src-tauri/src/worktree.rs). */
+export interface WorktreeChange {
+  path: string;
+  files: boolean;
+  records: boolean;
 }
 
 export interface SyncState {

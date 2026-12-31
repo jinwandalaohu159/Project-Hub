@@ -119,3 +119,16 @@ fn repo_state_follows_saves_drafts_and_detached_heads() {
     assert_eq!(state.head, git_out(&repo.path, &["rev-parse", "HEAD"]));
     assert_eq!(svc().get_current_branch(&repo.path).unwrap(), "");
 }
+
+/// Guards: a version added or deleted outside the app (an agent, a terminal) going unnoticed because
+/// only the current one was looked at.
+#[test]
+fn repo_state_changes_when_another_version_comes_or_goes() {
+    let repo = TestRepo::new();
+    let before = svc().get_repo_state(&repo.path).unwrap();
+    repo.create_branch("other");
+    let added = svc().get_repo_state(&repo.path).unwrap();
+    assert_ne!(added, before);
+    git_out(&repo.path, &["branch", "-D", "other"]);
+    assert_eq!(svc().get_repo_state(&repo.path).unwrap(), before);
+}

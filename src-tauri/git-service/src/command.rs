@@ -10,6 +10,11 @@ use std::process::{Command, Stdio};
 #[cfg(windows)]
 pub(crate) const CREATE_NO_WINDOW: u32 = 0x08000000;
 
+/// Commands that write whole trees of files and can do so with several workers at once. Only these:
+/// on Windows, git's `restore` and `checkout -- <path>` fail with workers when a folder is missing.
+const PARALLEL_COMMANDS: &[&str] = &["clone", "merge", "read-tree", "reset", "switch"];
+const MAX_CHECKOUT_WORKERS: usize = 8;
+
 impl GitService {
     pub(crate) fn git_dir(&self, repo_path: &str) -> Result<PathBuf, String> {
         let output = self.run_git(repo_path, &["rev-parse", "--absolute-git-dir"])?;
@@ -44,6 +49,11 @@ impl GitService {
         // Git's automatic clean-up can repack a large history for many seconds after a save; it runs
         // in the background instead (see `housekeeping.rs`).
         command.args(["-c", "gc.auto=0", "-c", "maintenance.auto=false"]);
+        if args.first().is_some_and(|command| PARALLEL_COMMANDS.contains(command)) {
+            // Git only uses them from a hundred files up.
+            let workers = std::thread::available_parallelism().map_or(1, usize::from).min(MAX_CHECKOUT_WORKERS);
+            command.arg("-c").arg(format!("checkout.workers={workers}"));
+        }
         if let Some(identity) = &self.identity {
             if !identity.name.trim().is_empty() {
                 command.arg("-c").arg(format!("user.name={}", identity.name.trim()));

@@ -2,6 +2,7 @@ import { createApp } from "vue";
 import App from "./App.vue";
 import UpdateHelperWindow from "./components/update/UpdateHelperWindow.vue";
 import { logApp } from "./composables/useAppLog";
+import { suppressBrowserChrome } from "./utils/browserChrome";
 import "./style.css";
 
 function describe(error: unknown) {
@@ -28,4 +29,5 @@ window.addEventListener("error", (event) => {
 window.addEventListener("unhandledrejection", (event) => {
   void logApp("error", "ui.exception", describe(event.reason));
 });
+suppressBrowserChrome();
 app.mount("#app");
